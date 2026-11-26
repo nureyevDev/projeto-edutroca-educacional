@@ -10,7 +10,7 @@ class CadastroAnuncioScreen extends StatefulWidget {
 
 class _CadastroAnuncioScreenState
     extends State<CadastroAnuncioScreen> {
-  final _formKey = GlobalKey<FormState>();
+  final formKey = GlobalKey<FormState>();
 
   final nomeController = TextEditingController();
   final descricaoController = TextEditingController();
@@ -45,7 +45,7 @@ class _CadastroAnuncioScreenState
   }
 
   void publicarAnuncio() {
-    if (!_formKey.currentState!.validate()) {
+    if (!formKey.currentState!.validate()) {
       return;
     }
 
@@ -60,28 +60,15 @@ class _CadastroAnuncioScreenState
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Anúncio publicado com sucesso!'),
-        backgroundColor: Color(0xFF4CAF50),
-      ),
-    );
-
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (mounted) {
-        Navigator.pop(context);
-      }
+    Navigator.pop(context, {
+      'titulo': nomeController.text.trim(),
+      'categoria': categoriaSelecionada!,
+      'tipo': tipoAnuncio,
+      'preco': tipoAnuncio == 'Venda'
+          ? 'R\$ ${precoController.text.trim()}'
+          : tipoAnuncio,
+      'local': 'Meu campus',
     });
-  }
-
-  void selecionarFoto() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'A seleção de fotos será adicionada na próxima etapa.',
-        ),
-      ),
-    );
   }
 
   @override
@@ -98,71 +85,17 @@ class _CadastroAnuncioScreenState
         elevation: 0,
       ),
       body: Form(
-        key: _formKey,
+        key: formKey,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Divulgue um material para outros estudantes',
+                'Divulgue um material para outros estudantes.',
                 style: TextStyle(
                   color: Color(0xFF666666),
                   fontSize: 14,
-                ),
-              ),
-
-              const SizedBox(height: 22),
-
-              const Text(
-                'Fotos do material',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              GestureDetector(
-                onTap: selecionarFoto,
-                child: Container(
-                  width: double.infinity,
-                  height: 145,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: const Color(0xFFD8D8D8),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.add_a_photo_outlined,
-                        size: 38,
-                        color: Color(0xFF673AB7),
-                      ),
-                      SizedBox(height: 8),
-                      Text(
-                        'Adicionar fotos',
-                        style: TextStyle(
-                          color: Color(0xFF673AB7),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Mostre as condições do material',
-                        style: TextStyle(
-                          color: Color(0xFF888888),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
 
@@ -200,7 +133,7 @@ class _CadastroAnuncioScreenState
 
               campoTexto(
                 titulo: 'Descrição',
-                dica: 'Descreva o material, tamanho, edição ou detalhes importantes',
+                dica: 'Descreva o material',
                 controller: descricaoController,
                 icone: Icons.description_outlined,
                 maxLinhas: 4,
@@ -208,9 +141,11 @@ class _CadastroAnuncioScreenState
                   if (valor == null || valor.trim().isEmpty) {
                     return 'Informe uma descrição';
                   }
+
                   if (valor.trim().length < 10) {
-                    return 'Escreva uma descrição mais detalhada';
+                    return 'Digite uma descrição mais detalhada';
                   }
+
                   return null;
                 },
               ),
@@ -244,11 +179,13 @@ class _CadastroAnuncioScreenState
 
               Wrap(
                 spacing: 8,
-                runSpacing: 8,
                 children: [
                   tipoChip('Venda', Icons.sell_outlined),
                   tipoChip('Troca', Icons.sync_alt),
-                  tipoChip('Doação', Icons.volunteer_activism_outlined),
+                  tipoChip(
+                    'Doação',
+                    Icons.volunteer_activism_outlined,
+                  ),
                 ],
               ),
 
@@ -262,15 +199,14 @@ class _CadastroAnuncioScreenState
                   icone: Icons.attach_money,
                   teclado: TextInputType.number,
                   validator: (valor) {
-                    if (tipoAnuncio == 'Venda' &&
-                        (valor == null || valor.trim().isEmpty)) {
+                    if (valor == null || valor.trim().isEmpty) {
                       return 'Informe o preço';
                     }
                     return null;
                   },
                 ),
 
-              const SizedBox(height: 28),
+              const SizedBox(height: 30),
 
               SizedBox(
                 width: double.infinity,
@@ -328,22 +264,14 @@ class _CadastroAnuncioScreenState
           validator: validator,
           decoration: InputDecoration(
             hintText: dica,
-            prefixIcon: Padding(
-              padding: EdgeInsets.only(
-                bottom: maxLinhas > 1 ? 58 : 0,
-              ),
-              child: Icon(
-                icone,
-                color: const Color(0xFF673AB7),
-              ),
+            prefixIcon: Icon(
+              icone,
+              color: const Color(0xFF673AB7),
             ),
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(
-                color: Color(0xFFE0E0E0),
-              ),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
@@ -356,12 +284,6 @@ class _CadastroAnuncioScreenState
               borderSide: const BorderSide(
                 color: Color(0xFF673AB7),
                 width: 2,
-              ),
-            ),
-            errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(
-                color: Colors.red,
               ),
             ),
           ),
@@ -408,15 +330,6 @@ class _CadastroAnuncioScreenState
             fillColor: Colors.white,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(
-                color: Color(0xFFE0E0E0),
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(
-                color: Color(0xFFE0E0E0),
-              ),
             ),
           ),
           items: itens.map((item) {
@@ -449,7 +362,6 @@ class _CadastroAnuncioScreenState
         color: selecionado
             ? Colors.white
             : const Color(0xFF555555),
-        fontWeight: FontWeight.w600,
       ),
       onSelected: (_) {
         setState(() {

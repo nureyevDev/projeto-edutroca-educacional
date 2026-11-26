@@ -13,7 +13,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String categoriaSelecionada = 'Todos';
   String pesquisa = '';
 
-  final List<Anuncio> anuncios = const [
+  List<Anuncio> anuncios = [
     Anuncio(
       titulo: 'Livro de Cálculo I',
       categoria: 'Livros',
@@ -134,6 +134,44 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+  }
+
+  IconData iconeDaCategoria(String categoria) {
+    switch (categoria) {
+      case 'Livros':
+        return Icons.menu_book;
+
+      case 'Apostilas':
+        return Icons.description_outlined;
+
+      case 'Fardamentos':
+        return Icons.checkroom_outlined;
+
+      case 'Laboratório':
+        return Icons.science_outlined;
+
+      default:
+        return Icons.inventory_2_outlined;
+    }
+  }
+
+  Color corDaCategoria(String categoria) {
+    switch (categoria) {
+      case 'Livros':
+        return const Color(0xFFEDE7F6);
+
+      case 'Apostilas':
+        return const Color(0xFFFFF3E0);
+
+      case 'Fardamentos':
+        return const Color(0xFFE3F2FD);
+
+      case 'Laboratório':
+        return const Color(0xFFE8F5E9);
+
+      default:
+        return const Color(0xFFF5F5F5);
+    }
   }
 
   @override
@@ -305,11 +343,40 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.push(
+        onPressed: () async {
+          final resultado = await Navigator.push<Map<String, String>>(
             context,
             MaterialPageRoute(
               builder: (context) => const CadastroAnuncioScreen(),
+            ),
+          );
+
+          if (!mounted || resultado == null) {
+            return;
+          }
+
+          setState(() {
+            anuncios.insert(
+              0,
+              Anuncio(
+                titulo: resultado['titulo']!,
+                categoria: resultado['categoria']!,
+                tipo: resultado['tipo']!,
+                preco: resultado['preco']!,
+                local: resultado['local']!,
+                icone: iconeDaCategoria(resultado['categoria']!),
+                cor: corDaCategoria(resultado['categoria']!),
+              ),
+            );
+
+            categoriaSelecionada = 'Todos';
+            pesquisa = '';
+          });
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Novo anúncio adicionado à lista!'),
+              backgroundColor: Color(0xFF4CAF50),
             ),
           );
         },
