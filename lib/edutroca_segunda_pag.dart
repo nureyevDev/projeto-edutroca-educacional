@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'cadastro_anuncio.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -305,10 +306,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('A tela de novo anúncio será adicionada depois.')),
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const CadastroAnuncioScreen(),
+            ),
           );
         },
+        
         backgroundColor: const Color(0xFF4CAF50),
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
