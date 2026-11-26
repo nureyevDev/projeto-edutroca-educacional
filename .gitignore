@@ -48,3 +48,47 @@ app.*.map.json
 .widget_preview/
 /assets
 
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Chaves privadas do Firebase/Google Cloud
+service-account.json
+serviceAccountKey.json
+firebase-adminsdk*.json
+*-firebase-adminsdk-*.json
+google-credentials.json
+credentials.json
+
+# Chaves e certificados
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Arquivos locais de configuração
+local.properties
+secrets.json
+secrets.yaml
+secrets.yml
+
+# Bancos locais e backups
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+backups/
+database-backups/
+
+# Configurações locais do Firebase Emulator
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Configurações Firebase específicas
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+lib/firebase_options.dart
