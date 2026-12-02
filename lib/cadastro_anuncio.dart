@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 class CadastroAnuncioScreen extends StatefulWidget {
   const CadastroAnuncioScreen({super.key});
 
@@ -44,32 +45,88 @@ class _CadastroAnuncioScreenState
     super.dispose();
   }
 
-  void publicarAnuncio() {
-    if (!formKey.currentState!.validate()) {
-      return;
-    }
+Future<void> publicarAnuncio() async {
+  if (!formKey.currentState!.validate()) {
+    return;
+  }
 
-    if (tipoAnuncio == 'Venda' &&
-        precoController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Informe o preço do material.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
+  if (tipoAnuncio == 'Venda' &&
+      precoController.text.trim().isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Informe o preço do material.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
+  }
 
-    Navigator.pop(context, {
+  final usuarioAtual = FirebaseAuth.instance.currentUser;
+
+  if (usuarioAtual == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Você precisa estar logado para publicar um anúncio.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
+  }
+
+  try {
+    final anuncio = {
       'titulo': nomeController.text.trim(),
-      'categoria': categoriaSelecionada!,
+      'descricao': descricaoController.text.trim(),
+      'categoria': categoriaSelecionada,
+      'condicao': condicaoSelecionada,
       'tipo': tipoAnuncio,
       'preco': tipoAnuncio == 'Venda'
           ? 'R\$ ${precoController.text.trim()}'
           : tipoAnuncio,
       'local': 'Meu campus',
+      'vendedorId': usuarioAtual.uid,
+      'vendedorEmail': usuarioAtual.email,
+      'criadoEm': FieldValue.serverTimestamp(),
+      'atualizadoEm': FieldValue.serverTimestamp(),
+    };
+
+    final documento = await FirebaseFirestore.instance
+        .collection('anuncios')
+        .add(anuncio);
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Anúncio publicado com sucesso!'),
+        backgroundColor: Colors.green,
+      ),
+    );
+
+    Navigator.pop(context, {
+      'id': documento.id,
+      'titulo': nomeController.text.trim(),
+      'descricao': descricaoController.text.trim(),
+      'categoria': categoriaSelecionada,
+      'condicao': condicaoSelecionada,
+      'tipo': tipoAnuncio,
+      'preco': tipoAnuncio == 'Venda'
+          ? 'R\$ ${precoController.text.trim()}'
+          : tipoAnuncio,
+      'local': 'Meu campus',
+      'vendedorId': usuarioAtual.uid,
     });
+  } catch (erro) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Erro ao publicar o anúncio: $erro'),
+        backgroundColor: Colors.red,
+      ),
+    );
   }
+}
 
   @override
   Widget build(BuildContext context) {

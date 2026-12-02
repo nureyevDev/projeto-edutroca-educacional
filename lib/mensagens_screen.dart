@@ -25,7 +25,18 @@ class MensagensScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final conversas = snapshot.data?.docs ?? [];
+          final conversas = [...(snapshot.data?.docs ?? [])];
+
+          conversas.sort((a, b) {
+            final dataA = a.data()['atualizadoEm'] as Timestamp?;
+            final dataB = b.data()['atualizadoEm'] as Timestamp?;
+
+            if (dataA == null && dataB == null) return 0;
+            if (dataA == null) return 1;
+            if (dataB == null) return -1;
+
+            return dataB.compareTo(dataA);
+          });
 
           if (conversas.isEmpty) {
             return const Center(
