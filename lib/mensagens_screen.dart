@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'chat_service.dart';
@@ -7,34 +8,93 @@ import 'conversa_screen.dart';
 class MensagensScreen extends StatelessWidget {
   const MensagensScreen({super.key});
 
+  String _nomeDaOutraPessoa(Map<String, dynamic> dados, String meuUid) {
+    final compradorId = (dados['compradorId'] ?? '').toString();
+    final vendedorId = (dados['vendedorId'] ?? '').toString();
+
+    if (meuUid == compradorId) {
+      return (dados['nomeVendedor'] ?? vendedorId).toString();
+    }
+    return (dados['nomeComprador'] ?? compradorId).toString();
+  }
+
+  int _naoLidas(Map<String, dynamic> dados, String meuUid) {
+    final mapa = dados['naoLidasPor'];
+    if (mapa is Map) {
+      final valor = mapa[meuUid];
+      if (valor is num) return valor.toInt();
+    }
+    return 0;
+  }
+
+  Future<void> _confirmarExclusao(
+    BuildContext context,
+    ChatService chatService,
+    String conversaId,
+  ) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir conversa?'),
+        content: const Text(
+          'A conversa e todas as mensagens serão excluídas. Essa ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
+    try {
+      await chatService.excluirConversa(conversaId);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Conversa excluída.')),
+      );
+    } catch (erro) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível excluir: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final chatService = ChatService();
+    final meuUid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
     return SafeArea(
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: chatService.minhasConversas(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(
-              child: Text('Não foi possível carregar suas conversas.'),
-            );
+            return const Center(child: Text('Não foi possível carregar suas conversas.'));
           }
-
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
           final conversas = [...(snapshot.data?.docs ?? [])];
-
           conversas.sort((a, b) {
             final dataA = a.data()['atualizadoEm'] as Timestamp?;
             final dataB = b.data()['atualizadoEm'] as Timestamp?;
-
             if (dataA == null && dataB == null) return 0;
             if (dataA == null) return 1;
             if (dataB == null) return -1;
-
             return dataB.compareTo(dataA);
           });
 
@@ -45,25 +105,11 @@ class MensagensScreen extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.chat_bubble_outline,
-                      size: 70,
-                      color: Color(0xFF673AB7),
-                    ),
+                    Icon(Icons.chat_bubble_outline, size: 70, color: Color(0xFF673AB7)),
                     SizedBox(height: 18),
-                    Text(
-                      'Nenhuma conversa ainda',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    Text('Nenhuma conversa ainda', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                     SizedBox(height: 8),
-                    Text(
-                      'Clique em “Tenho interesse” em um anúncio para iniciar uma conversa.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFF777777)),
-                    ),
+                    Text('Clique em “Tenho interesse” em um anúncio para iniciar uma conversa.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF777777))),
                   ],
                 ),
               ),
@@ -77,51 +123,70 @@ class MensagensScreen extends StatelessWidget {
             itemBuilder: (context, indice) {
               final documento = conversas[indice];
               final dados = documento.data();
-              final titulo = dados['tituloAnuncio'] as String? ?? 'Anúncio';
-              final ultimaMensagem =
-                  dados['ultimaMensagem'] as String? ?? '';
+              final nomePessoa = _nomeDaOutraPessoa(dados, meuUid);
+              final tituloAnuncio = (dados['tituloAnuncio'] ?? 'Anúncio').toString();
+              final ultimaMensagem = (dados['ultimaMensagem'] ?? '').toString();
+              final naoLidas = _naoLidas(dados, meuUid);
 
-              return Card(
-                color: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+              return Dismissible(
+                key: ValueKey(documento.id),
+                direction: DismissDirection.endToStart,
+                confirmDismiss: (_) async {
+                  await _confirmarExclusao(context, chatService, documento.id);
+                  return false;
+                },
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 24),
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(Icons.delete, color: Colors.white),
                 ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFEDE7F6),
-                    child: Icon(
-                      Icons.chat_bubble_outline,
-                      color: Color(0xFF673AB7),
+                child: Card(
+                  color: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFEDE7F6),
+                      child: Icon(Icons.person, color: Color(0xFF673AB7)),
                     ),
-                  ),
-                  title: Text(
-                    titulo,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    ultimaMensagem.isEmpty
-                        ? 'Conversa iniciada'
-                        : ultimaMensagem,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ConversaScreen(
-                          conversaId: documento.id,
-                          tituloAnuncio: titulo,
-                        ),
+                    title: Text(
+                      nomePessoa.isEmpty ? 'Usuário' : nomePessoa,
+                      style: TextStyle(
+                        fontWeight: naoLidas > 0 ? FontWeight.bold : FontWeight.w600,
                       ),
-                    );
-                  },
+                    ),
+                    subtitle: Text(
+                      ultimaMensagem.isEmpty ? tituloAnuncio : '$tituloAnuncio\n$ultimaMensagem',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: naoLidas > 0
+                        ? CircleAvatar(
+                            radius: 13,
+                            backgroundColor: const Color(0xFF673AB7),
+                            child: Text(
+                              naoLidas > 99 ? '99+' : '$naoLidas',
+                              style: const TextStyle(color: Colors.white, fontSize: 11),
+                            ),
+                          )
+                        : const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ConversaScreen(
+                            conversaId: documento.id,
+                            tituloAnuncio: tituloAnuncio,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               );
             },

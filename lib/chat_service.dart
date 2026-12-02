@@ -7,42 +7,37 @@ class ChatService {
 
   User get usuarioAtual {
     final usuario = auth.currentUser;
-
     if (usuario == null) {
       throw Exception('Usuário não autenticado.');
     }
-
     return usuario;
+  }
+
+  String get nomeUsuarioAtual {
+    final usuario = usuarioAtual;
+    final nome = usuario.displayName?.trim();
+    if (nome != null && nome.isNotEmpty) return nome;
+    return usuario.email ?? 'Usuário';
   }
 
   Future<String> criarOuAbrirConversa({
     required String anuncioId,
     required String tituloAnuncio,
     required String vendedorId,
+    String vendedorNome = 'Vendedor',
   }) async {
     final compradorId = usuarioAtual.uid;
 
     if (vendedorId.isEmpty || vendedorId == 'vendedor_demo') {
-      throw Exception(
-        'Este anúncio ainda não possui um vendedor real cadastrado.',
-      );
+      throw Exception('Este anúncio ainda não possui um vendedor real cadastrado.');
     }
-
     if (compradorId == vendedorId) {
-      throw Exception(
-        'Você não pode iniciar uma conversa com o próprio anúncio.',
-      );
+      throw Exception('Você não pode iniciar uma conversa com o próprio anúncio.');
     }
 
     final participantes = [compradorId, vendedorId]..sort();
-
-    final conversaId =
-        '${anuncioId}_${participantes[0]}_${participantes[1]}';
-
-    final referencia = firestore
-        .collection('conversas')
-        .doc(conversaId);
-
+    final conversaId = '${anuncioId}_${participantes[0]}_${participantes[1]}';
+    final referencia = firestore.collection('conversas').doc(conversaId);
     final documento = await referencia.get();
 
     if (!documento.exists) {
@@ -51,11 +46,14 @@ class ChatService {
         'tituloAnuncio': tituloAnuncio,
         'compradorId': compradorId,
         'vendedorId': vendedorId,
+        'nomeComprador': nomeUsuarioAtual,
+        'nomeVendedor': vendedorNome.trim().isEmpty ? 'Vendedor' : vendedorNome,
         'participantes': participantes,
         'ultimaMensagem': '',
         'ultimaMensagemEm': FieldValue.serverTimestamp(),
         'criadoEm': FieldValue.serverTimestamp(),
         'atualizadoEm': FieldValue.serverTimestamp(),
+        'naoLidasPor': {compradorId: 0, vendedorId: 0},
       });
     }
 
@@ -65,29 +63,38 @@ class ChatService {
   Stream<QuerySnapshot<Map<String, dynamic>>> minhasConversas() {
     return firestore
         .collection('conversas')
-        .where(
-          'participantes',
-          arrayContains: usuarioAtual.uid,
-        )
-        .orderBy(
-          'atualizadoEm',
-          descending: true,
-        )
+        .where('participantes', arrayContains: usuarioAtual.uid)
         .snapshots();
   }
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> mensagens(
-    String conversaId,
-  ) {
+  Stream<QuerySnapshot<Map<String, dynamic>>> mensagens(String conversaId) {
     return firestore
         .collection('conversas')
         .doc(conversaId)
         .collection('mensagens')
-        .orderBy(
-          'enviadaEm',
-          descending: true,
-        )
+        .orderBy('enviadaEm', descending: true)
         .snapshots();
+  }
+
+  Stream<int> totalMensagensNaoLidas() {
+    return minhasConversas().map((snapshot) {
+      var total = 0;
+      for (final documento in snapshot.docs) {
+        final dados = documento.data();
+        final mapa = dados['naoLidasPor'];
+        if (mapa is Map) {
+          final valor = mapa[usuarioAtual.uid];
+          if (valor is num) total += valor.toInt();
+        }
+      }
+      return total;
+    });
+  }
+
+  Future<void> marcarComoLida(String conversaId) async {
+    await firestore.collection('conversas').doc(conversaId).update({
+      'naoLidasPor.${usuarioAtual.uid}': 0,
+    });
   }
 
   Future<void> enviarMensagem({
@@ -95,17 +102,10 @@ class ChatService {
     required String texto,
   }) async {
     final mensagem = texto.trim();
-
-    if (mensagem.isEmpty) {
-      return;
-    }
+    if (mensagem.isEmpty) return;
 
     final usuarioId = usuarioAtual.uid;
-
-    final conversa = firestore
-        .collection('conversas')
-        .doc(conversaId);
-
+    final conversa = firestore.collection('conversas').doc(conversaId);
     final documentoConversa = await conversa.get();
 
     if (!documentoConversa.exists) {
@@ -113,15 +113,15 @@ class ChatService {
     }
 
     final dados = documentoConversa.data()!;
-
-    final participantes =
-        List<String>.from(dados['participantes'] ?? []);
-
+    final participantes = List<String>.from(dados['participantes'] ?? []);
     if (!participantes.contains(usuarioId)) {
-      throw Exception(
-        'Você não participa desta conversa.',
-      );
+      throw Exception('Você não participa desta conversa.');
     }
+
+    final destinatarioId = participantes.firstWhere(
+      (id) => id != usuarioId,
+      orElse: () => '',
+    );
 
     await conversa.collection('mensagens').add({
       'remetenteId': usuarioId,
@@ -133,6 +133,27 @@ class ChatService {
       'ultimaMensagem': mensagem,
       'ultimaMensagemEm': FieldValue.serverTimestamp(),
       'atualizadoEm': FieldValue.serverTimestamp(),
+      if (destinatarioId.isNotEmpty) 'naoLidasPor.$destinatarioId': FieldValue.increment(1),
     });
+  }
+
+  Future<void> excluirConversa(String conversaId) async {
+    final conversa = firestore.collection('conversas').doc(conversaId);
+    final documento = await conversa.get();
+    if (!documento.exists) return;
+
+    final dados = documento.data()!;
+    final participantes = List<String>.from(dados['participantes'] ?? []);
+    if (!participantes.contains(usuarioAtual.uid)) {
+      throw Exception('Você não participa desta conversa.');
+    }
+
+    final mensagens = await conversa.collection('mensagens').get();
+    final lote = firestore.batch();
+    for (final mensagem in mensagens.docs) {
+      lote.delete(mensagem.reference);
+    }
+    lote.delete(conversa);
+    await lote.commit();
   }
 }

@@ -24,6 +24,18 @@ class _ConversaScreenState extends State<ConversaScreen> {
   bool enviando = false;
 
   @override
+  void initState() {
+    super.initState();
+    _marcarComoLida();
+  }
+
+  Future<void> _marcarComoLida() async {
+    try {
+      await chatService.marcarComoLida(widget.conversaId);
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
     mensagemController.dispose();
     super.dispose();
@@ -59,10 +71,7 @@ class _ConversaScreenState extends State<ConversaScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F8F8),
       appBar: AppBar(
-        title: Text(
-          widget.tituloAnuncio,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(widget.tituloAnuncio, overflow: TextOverflow.ellipsis),
         backgroundColor: const Color(0xFFF8F8F8),
         foregroundColor: const Color(0xFF673AB7),
         elevation: 0,
@@ -74,17 +83,13 @@ class _ConversaScreenState extends State<ConversaScreen> {
               stream: chatService.mensagens(widget.conversaId),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(
-                    child: Text('Não foi possível carregar as mensagens.'),
-                  );
+                  return const Center(child: Text('Não foi possível carregar as mensagens.'));
                 }
-
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
 
                 final documentos = snapshot.data?.docs ?? [];
-
                 if (documentos.isEmpty) {
                   return const Center(
                     child: Text(
@@ -101,23 +106,16 @@ class _ConversaScreenState extends State<ConversaScreen> {
                   itemBuilder: (context, indice) {
                     final dados = documentos[indice].data();
                     final minha = dados['remetenteId'] == usuarioId;
-                    final texto = dados['texto'] as String? ?? '';
+                    final texto = (dados['texto'] ?? '').toString();
 
                     return Align(
-                      alignment: minha
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
+                      alignment: minha ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 310),
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: minha
-                              ? const Color(0xFF673AB7)
-                              : Colors.white,
+                          color: minha ? const Color(0xFF673AB7) : Colors.white,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Text(

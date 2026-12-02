@@ -105,6 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
       cor: corDaCategoria(categoria),
       imagemUrl: (dados['imagemUrl'] ?? '').toString(),
       vendedorId: (dados['vendedorId'] ?? '').toString(),
+      vendedorEmail: (dados['vendedorEmail'] ?? '').toString(),
       criadoEm: dataCriacao,
     );
   }
@@ -552,6 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               anuncioId: anuncio.id,
                               tituloAnuncio: anuncio.titulo,
                               vendedorId: anuncio.vendedorId,
+                              vendedorNome: anuncio.vendedorEmail,
                             );
 
                             if (!context.mounted) return;
@@ -928,6 +930,43 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _iconeMensagensComBadge() {
+    return StreamBuilder<int>(
+      stream: ChatService().totalMensagensNaoLidas(),
+      builder: (context, snapshot) {
+        final quantidade = snapshot.data ?? 0;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Icon(Icons.chat_bubble_outline),
+            if (quantidade > 0)
+              Positioned(
+                right: -8,
+                top: -8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: const BoxDecoration(
+                    color: Colors.red,
+                    shape: BoxShape.circle,
+                  ),
+                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                  child: Text(
+                    quantidade > 99 ? '99+' : '$quantidade',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -978,18 +1017,22 @@ class _HomeScreenState extends State<HomeScreen> {
         onDestinationSelected: (indice) {
           setState(() => itemSelecionado = indice);
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Início',
           ),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            label: 'Mensagens',
+          const NavigationDestination(
+            icon: Icon(Icons.search),
+            label: 'Buscar',
           ),
           NavigationDestination(
+            icon: _iconeMensagensComBadge(),
+            selectedIcon: _iconeMensagensComBadge(),
+            label: 'Mensagens',
+          ),
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             label: 'Perfil',
           ),
@@ -1012,6 +1055,7 @@ class Anuncio {
   final Color cor;
   final String imagemUrl;
   final String vendedorId;
+  final String vendedorEmail;
   final DateTime? criadoEm;
 
   Anuncio({
@@ -1027,6 +1071,7 @@ class Anuncio {
     required this.cor,
     this.imagemUrl = '',
     this.vendedorId = '',
+    this.vendedorEmail = '',
     this.criadoEm,
   });
 }
