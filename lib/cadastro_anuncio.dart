@@ -90,9 +90,9 @@ Future<void> publicarAnuncio() async {
       'atualizadoEm': FieldValue.serverTimestamp(),
     };
 
-    final documento = await FirebaseFirestore.instance
-        .collection('anuncios')
-        .add(anuncio);
+    await FirebaseFirestore.instance
+      .collection('anuncios')
+      .add(anuncio);
 
     if (!mounted) return;
 
@@ -103,19 +103,8 @@ Future<void> publicarAnuncio() async {
       ),
     );
 
-    Navigator.pop(context, {
-      'id': documento.id,
-      'titulo': nomeController.text.trim(),
-      'descricao': descricaoController.text.trim(),
-      'categoria': categoriaSelecionada,
-      'condicao': condicaoSelecionada,
-      'tipo': tipoAnuncio,
-      'preco': tipoAnuncio == 'Venda'
-          ? 'R\$ ${precoController.text.trim()}'
-          : tipoAnuncio,
-      'local': 'Meu campus',
-      'vendedorId': usuarioAtual.uid,
-    });
+    Navigator.pop(context);
+
   } catch (erro) {
     if (!mounted) return;
 
