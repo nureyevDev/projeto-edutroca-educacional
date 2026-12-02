@@ -21,7 +21,8 @@ class _HomeScreenState extends State<HomeScreen> {
       preco: 'R\$ 35,00',
       local: 'Campus Teresina Central',
       icone: Icons.menu_book,
-      cor: Color(0xFFEDE7F6),
+      cor: const Color(0xFFEDE7F6),
+      imagemUrl: 'https://m.media-amazon.com/images/I/91cKINjf9hL._AC_UF1000,1000_QL80_.jpg',
     ),
     Anuncio(
       titulo: 'Jaleco branco',
@@ -30,7 +31,8 @@ class _HomeScreenState extends State<HomeScreen> {
       preco: 'Troca',
       local: 'Campus Teresina Zona Sul',
       icone: Icons.science_outlined,
-      cor: Color(0xFFE8F5E9),
+      cor: const Color(0xFFE8F5E9),
+      imagemUrl: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRWk5Qcbixb6XN2HydhVnCWY03MN5_dBYidGIR0w7BUyGheXEd9VHvNC90&s=10',
     ),
     Anuncio(
       titulo: 'Apostila de Química',
@@ -39,7 +41,8 @@ class _HomeScreenState extends State<HomeScreen> {
       preco: 'Doação',
       local: 'Campus Parnaíba',
       icone: Icons.description_outlined,
-      cor: Color(0xFFFFF3E0),
+      cor: const Color(0xFFFFF3E0),
+      imagemUrl: 'https://m.media-amazon.com/images/I/71Hj4vjONXL._UF1000,1000_QL80_.jpg',
     ),
     Anuncio(
       titulo: 'Camisa do fardamento',
@@ -48,7 +51,8 @@ class _HomeScreenState extends State<HomeScreen> {
       preco: 'R\$ 25,00',
       local: 'Campus Floriano',
       icone: Icons.checkroom_outlined,
-      cor: Color(0xFFE3F2FD),
+      cor: const Color(0xFFE3F2FD),
+      imagemUrl: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTxu4gNXxiCM5kASQsmzk1niPzv6vXP0px_6gNVU6BYmR5NtEFHK6s-QaUt&s=10',
     ),
   ];
 
@@ -60,6 +64,72 @@ class _HomeScreenState extends State<HomeScreen> {
           anuncio.titulo.toLowerCase().contains(pesquisa.toLowerCase());
       return correspondeCategoria && correspondePesquisa;
     }).toList();
+  }
+
+  IconData iconeDaCategoria(String categoria) {
+    switch (categoria) {
+      case 'Livros':
+        return Icons.menu_book;
+      case 'Apostilas':
+        return Icons.description_outlined;
+      case 'Fardamentos':
+        return Icons.checkroom_outlined;
+      case 'Laboratório':
+        return Icons.science_outlined;
+      default:
+        return Icons.inventory_2_outlined;
+    }
+  }
+
+  Color corDaCategoria(String categoria) {
+    switch (categoria) {
+      case 'Livros':
+        return const Color(0xFFEDE7F6);
+      case 'Apostilas':
+        return const Color(0xFFFFF3E0);
+      case 'Fardamentos':
+        return const Color(0xFFE3F2FD);
+      case 'Laboratório':
+        return const Color(0xFFE8F5E9);
+      default:
+        return const Color(0xFFF5F5F5);
+    }
+  }
+
+  Future<void> abrirCadastro() async {
+    final resultado = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const CadastroAnuncioScreen(),
+      ),
+    );
+
+    if (!mounted || resultado == null) return;
+
+    setState(() {
+      anuncios.insert(
+        0,
+        Anuncio(
+          titulo: resultado['titulo'] ?? 'Novo material',
+          categoria: resultado['categoria'] ?? 'Outros',
+          tipo: resultado['tipo'] ?? 'Doação',
+          preco: resultado['preco'] ?? resultado['tipo'] ?? 'Doação',
+          local: resultado['local'] ?? 'Meu campus',
+          icone: iconeDaCategoria(resultado['categoria'] ?? 'Outros'),
+          cor: corDaCategoria(resultado['categoria'] ?? 'Outros'),
+          imagemUrl: resultado['imagemUrl'] ?? '',
+        ),
+      );
+      categoriaSelecionada = 'Todos';
+      pesquisa = '';
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Novo anúncio adicionado à lista!'),
+        backgroundColor: Color(0xFF4CAF50),
+      ),
+    );
   }
 
   void abrirDetalhes(Anuncio anuncio) {
@@ -86,7 +156,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+              _imagemAnuncio(anuncio, largura: double.infinity, altura: 150),
+              const SizedBox(height: 20),
               Text(
                 anuncio.titulo,
                 style: const TextStyle(
@@ -136,42 +208,313 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  IconData iconeDaCategoria(String categoria) {
-    switch (categoria) {
-      case 'Livros':
-        return Icons.menu_book;
+  Widget _imagemAnuncio(
+    Anuncio anuncio, {
+    double largura = 62,
+    double altura = 62,
+  }) {
+    final imagem = anuncio.imagemUrl.trim();
 
-      case 'Apostilas':
-        return Icons.description_outlined;
-
-      case 'Fardamentos':
-        return Icons.checkroom_outlined;
-
-      case 'Laboratório':
-        return Icons.science_outlined;
-
-      default:
-        return Icons.inventory_2_outlined;
-    }
+    return Container(
+      width: largura,
+      height: altura,
+      decoration: BoxDecoration(
+        color: anuncio.cor,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: imagem.isEmpty
+          ? Icon(anuncio.icone, color: const Color(0xFF673AB7), size: 30)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.network(
+                imagem,
+                fit: BoxFit.cover,
+                errorBuilder: (context, erro, pilha) {
+                  return Icon(
+                    anuncio.icone,
+                    color: const Color(0xFF673AB7),
+                    size: 30,
+                  );
+                },
+              ),
+            ),
+    );
   }
 
-  Color corDaCategoria(String categoria) {
-    switch (categoria) {
-      case 'Livros':
-        return const Color(0xFFEDE7F6);
+  Widget _campoBusca() {
+    return TextField(
+      onChanged: (valor) => setState(() => pesquisa = valor),
+      decoration: InputDecoration(
+        hintText: 'O que você está procurando?',
+        prefixIcon: const Icon(Icons.search, color: Color(0xFF673AB7)),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
 
-      case 'Apostilas':
-        return const Color(0xFFFFF3E0);
+  Widget _filtrosCategorias() {
+    return SizedBox(
+      height: 42,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: ['Todos', 'Livros', 'Apostilas', 'Fardamentos', 'Laboratório']
+            .map(
+              (categoria) => Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(categoria),
+                  selected: categoriaSelecionada == categoria,
+                  selectedColor: const Color(0xFF673AB7),
+                  labelStyle: TextStyle(
+                    color: categoriaSelecionada == categoria
+                        ? Colors.white
+                        : const Color(0xFF555555),
+                  ),
+                  onSelected: (_) {
+                    setState(() => categoriaSelecionada = categoria);
+                  },
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
 
-      case 'Fardamentos':
-        return const Color(0xFFE3F2FD);
+  Widget _cardAnuncio(Anuncio anuncio) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => abrirDetalhes(anuncio),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                _imagemAnuncio(anuncio),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        anuncio.titulo,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        anuncio.local,
+                        style: const TextStyle(
+                          color: Color(0xFF777777),
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        anuncio.preco,
+                        style: const TextStyle(
+                          color: Color(0xFF4CAF50),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right,
+                  color: Color(0xFF673AB7),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-      case 'Laboratório':
-        return const Color(0xFFE8F5E9);
+  Widget construirPaginaInicial() {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Olá, estudante!',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2D2D2D),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Encontre materiais para sua jornada acadêmica.',
+              style: TextStyle(color: Color(0xFF777777), fontSize: 14),
+            ),
+            const SizedBox(height: 20),
+            _campoBusca(),
+            const SizedBox(height: 22),
+            const Text(
+              'Categorias',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            _filtrosCategorias(),
+            const SizedBox(height: 26),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Ofertas recentes',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  '${anunciosFiltrados.length} itens',
+                  style: const TextStyle(color: Color(0xFF777777)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (anunciosFiltrados.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: Text('Nenhum anúncio encontrado.')),
+              )
+            else
+              ...anunciosFiltrados.map(_cardAnuncio),
+          ],
+        ),
+      ),
+    );
+  }
 
-      default:
-        return const Color(0xFFF5F5F5);
-    }
+  Widget construirPaginaBusca() {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Buscar materiais',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Use a busca e os filtros para encontrar uma oferta.',
+              style: TextStyle(color: Color(0xFF777777)),
+            ),
+            const SizedBox(height: 20),
+            _campoBusca(),
+            const SizedBox(height: 20),
+            _filtrosCategorias(),
+            const SizedBox(height: 24),
+            ...anunciosFiltrados.map(_cardAnuncio),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget construirPaginaMensagens() {
+    return SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.chat_bubble_outline,
+                size: 70,
+                color: Color(0xFF673AB7),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Mensagens',
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Suas conversas com outros estudantes aparecerão aqui.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFF777777)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget construirPaginaPerfil() {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            const SizedBox(height: 24),
+            const CircleAvatar(
+              radius: 48,
+              backgroundColor: Color(0xFFEDE7F6),
+              child: Icon(
+                Icons.person,
+                size: 56,
+                color: Color(0xFF673AB7),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Meu perfil',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Gerencie seus dados e anúncios.',
+              style: TextStyle(color: Color(0xFF777777)),
+            ),
+            const SizedBox(height: 28),
+            _opcaoPerfil(Icons.person_outline, 'Dados pessoais'),
+            _opcaoPerfil(Icons.inventory_2_outlined, 'Meus anúncios'),
+            _opcaoPerfil(Icons.favorite_border, 'Itens favoritos'),
+            _opcaoPerfil(Icons.settings_outlined, 'Configurações'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _opcaoPerfil(IconData icone, String titulo) {
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ListTile(
+        leading: Icon(icone, color: const Color(0xFF673AB7)),
+        title: Text(titulo),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$titulo em desenvolvimento.')),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -193,207 +536,62 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Você não possui novas notificações.')),
+                  const SnackBar(
+                    content: Text('Você não possui novas notificações.'),
+                  ),
                 );
               },
-              icon: const Icon(Icons.notifications_none, color: Color(0xFF673AB7)),
+              icon: const Icon(
+                Icons.notifications_none,
+                color: Color(0xFF673AB7),
+              ),
             ),
           ],
         ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Olá, estudante!',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF2D2D2D),
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Encontre materiais para sua jornada acadêmica.',
-                style: TextStyle(color: Color(0xFF777777), fontSize: 14),
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                onChanged: (valor) => setState(() => pesquisa = valor),
-                decoration: InputDecoration(
-                  hintText: 'O que você está procurando?',
-                  prefixIcon: const Icon(Icons.search, color: Color(0xFF673AB7)),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-              const Text(
-                'Categorias',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 42,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: ['Todos', 'Livros', 'Apostilas', 'Fardamentos', 'Laboratório']
-                      .map((categoria) => Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(categoria),
-                              selected: categoriaSelecionada == categoria,
-                              selectedColor: const Color(0xFF673AB7),
-                              labelStyle: TextStyle(
-                                color: categoriaSelecionada == categoria
-                                    ? Colors.white
-                                    : const Color(0xFF555555),
-                              ),
-                              onSelected: (_) => setState(() => categoriaSelecionada = categoria),
-                            ),
-                          ))
-                      .toList(),
-                ),
-              ),
-              const SizedBox(height: 26),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Ofertas recentes',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    '${anunciosFiltrados.length} itens',
-                    style: const TextStyle(color: Color(0xFF777777)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (anunciosFiltrados.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Center(child: Text('Nenhum anúncio encontrado.')),
-                )
-              else
-                ...anunciosFiltrados.map(
-                  (anuncio) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Material(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () => abrirDetalhes(anuncio),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 62,
-                                height: 62,
-                                decoration: BoxDecoration(
-                                  color: anuncio.cor,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Icon(anuncio.icone, color: const Color(0xFF673AB7), size: 30),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      anuncio.titulo,
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      anuncio.local,
-                                      style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      anuncio.preco,
-                                      style: const TextStyle(
-                                        color: Color(0xFF4CAF50),
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.chevron_right, color: Color(0xFF673AB7)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+      body: IndexedStack(
+        index: itemSelecionado,
+        children: [
+          construirPaginaInicial(),
+          construirPaginaBusca(),
+          construirPaginaMensagens(),
+          construirPaginaPerfil(),
+        ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final resultado = await Navigator.push<Map<String, String>>(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const CadastroAnuncioScreen(),
-            ),
-          );
-
-          if (!mounted || resultado == null) {
-            return;
-          }
-
-          setState(() {
-            anuncios.insert(
-              0,
-              Anuncio(
-                titulo: resultado['titulo']!,
-                categoria: resultado['categoria']!,
-                tipo: resultado['tipo']!,
-                preco: resultado['preco']!,
-                local: resultado['local']!,
-                icone: iconeDaCategoria(resultado['categoria']!),
-                cor: corDaCategoria(resultado['categoria']!),
-              ),
-            );
-
-            categoriaSelecionada = 'Todos';
-            pesquisa = '';
-          });
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Novo anúncio adicionado à lista!'),
-              backgroundColor: Color(0xFF4CAF50),
-            ),
-          );
-        },
-        
-        backgroundColor: const Color(0xFF4CAF50),
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Anunciar'),
-      ),
+      floatingActionButton: itemSelecionado == 0
+          ? FloatingActionButton.extended(
+              onPressed: abrirCadastro,
+              backgroundColor: const Color(0xFF4CAF50),
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Anunciar'),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: itemSelecionado,
-        onDestinationSelected: (indice) => setState(() => itemSelecionado = indice),
+        onDestinationSelected: (indice) {
+          setState(() {
+            itemSelecionado = indice;
+          });
+        },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Mensagens'),
-          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Perfil'),
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Início',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.search),
+            label: 'Buscar',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline),
+            label: 'Mensagens',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            label: 'Perfil',
+          ),
         ],
       ),
     );
@@ -408,6 +606,7 @@ class Anuncio {
   final String local;
   final IconData icone;
   final Color cor;
+  final String imagemUrl;
 
   const Anuncio({
     required this.titulo,
@@ -417,5 +616,6 @@ class Anuncio {
     required this.local,
     required this.icone,
     required this.cor,
+    this.imagemUrl = '',
   });
 }

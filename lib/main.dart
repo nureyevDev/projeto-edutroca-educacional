@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import 'edutroca_segunda_pag.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
 import 'firebase_options.dart';
+import 'edutroca_segunda_pag.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController senhaController = TextEditingController();
 
   bool mostrarSenha = false;
+  bool carregando = false;
 
   @override
   void dispose() {
@@ -55,32 +58,220 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-void entrar() {
-  final email = emailController.text.trim();
-  final senha = senhaController.text.trim();
+  Future<void> entrar() async {
+    final email = emailController.text.trim();
+    final senha = senhaController.text.trim();
 
-  if (email.isEmpty || senha.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Preencha o e-mail e a senha.'),
-        backgroundColor: Color(0xFF673AB7),
-      ),
-    );
-    return;
+    if (email.isEmpty || senha.isEmpty) {
+      mostrarMensagem(
+        'Preencha o e-mail e a senha.',
+        erro: true,
+      );
+      return;
+    }
+
+    setState(() {
+      carregando = true;
+    });
+
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: senha,
+      );
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const HomeScreen(),
+        ),
+      );
+    } on FirebaseAuthException catch (erro) {
+      if (!mounted) return;
+
+      String mensagem = 'Não foi possível realizar o login.';
+
+      switch (erro.code) {
+        case 'invalid-email':
+          mensagem = 'Digite um e-mail válido.';
+          break;
+
+        case 'user-not-found':
+        case 'wrong-password':
+        case 'invalid-credential':
+          mensagem = 'E-mail ou senha incorretos.';
+          break;
+
+        case 'user-disabled':
+          mensagem = 'Esta conta foi desativada.';
+          break;
+
+        case 'too-many-requests':
+          mensagem = 'Muitas tentativas. Tente novamente mais tarde.';
+          break;
+
+        case 'network-request-failed':
+          mensagem = 'Verifique sua conexão com a internet.';
+          break;
+      }
+
+      mostrarMensagem(mensagem, erro: true);
+    } catch (erro) {
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'Ocorreu um erro inesperado.',
+        erro: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          carregando = false;
+        });
+      }
+    }
   }
 
-  Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const HomeScreen(),
-    ),
-  );
-}
+  Future<void> criarConta() async {
+    final email = emailController.text.trim();
+    final senha = senhaController.text.trim();
 
-  void criarConta() {
+    if (email.isEmpty || senha.isEmpty) {
+      mostrarMensagem(
+        'Informe o e-mail e a senha para criar sua conta.',
+        erro: true,
+      );
+      return;
+    }
+
+    if (senha.length < 6) {
+      mostrarMensagem(
+        'A senha precisa ter pelo menos 6 caracteres.',
+        erro: true,
+      );
+      return;
+    }
+
+    setState(() {
+      carregando = true;
+    });
+
+    try {
+      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email,
+        password: senha,
+      );
+
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'Conta criada com sucesso!',
+      );
+
+      await Future.delayed(
+        const Duration(milliseconds: 700),
+      );
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const HomeScreen(),
+        ),
+      );
+    } on FirebaseAuthException catch (erro) {
+      if (!mounted) return;
+
+      String mensagem = 'Não foi possível criar a conta.';
+
+      switch (erro.code) {
+        case 'email-already-in-use':
+          mensagem = 'Este e-mail já está cadastrado.';
+          break;
+
+        case 'invalid-email':
+          mensagem = 'Digite um e-mail válido.';
+          break;
+
+        case 'weak-password':
+          mensagem = 'A senha precisa ter pelo menos 6 caracteres.';
+          break;
+
+        case 'network-request-failed':
+          mensagem = 'Verifique sua conexão com a internet.';
+          break;
+      }
+
+      mostrarMensagem(mensagem, erro: true);
+    } catch (erro) {
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'Ocorreu um erro inesperado.',
+        erro: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          carregando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> recuperarSenha() async {
+    final email = emailController.text.trim();
+
+    if (email.isEmpty) {
+      mostrarMensagem(
+        'Digite seu e-mail para recuperar a senha.',
+        erro: true,
+      );
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: email,
+      );
+
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'E-mail de recuperação enviado.',
+      );
+    } on FirebaseAuthException catch (erro) {
+      if (!mounted) return;
+
+      String mensagem = 'Não foi possível enviar o e-mail.';
+
+      if (erro.code == 'invalid-email') {
+        mensagem = 'Digite um e-mail válido.';
+      } else if (erro.code == 'user-not-found') {
+        mensagem = 'Não existe uma conta com este e-mail.';
+      } else if (erro.code == 'network-request-failed') {
+        mensagem = 'Verifique sua conexão com a internet.';
+      }
+
+      mostrarMensagem(mensagem, erro: true);
+    }
+  }
+
+  void mostrarMensagem(
+    String mensagem, {
+    bool erro = false,
+  }) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Tela de criação de conta em desenvolvimento.'),
+      SnackBar(
+        content: Text(mensagem),
+        backgroundColor: erro
+            ? Colors.red
+            : const Color(0xFF4CAF50),
       ),
     );
   }
@@ -105,7 +296,6 @@ void entrar() {
                 children: [
                   const SizedBox(height: 20),
 
-                  // Logo do EduTroca
                   Center(
                     child: Image.asset(
                       'assets/logo_edutroca_transparente.png',
@@ -243,20 +433,14 @@ void entrar() {
                     ),
                   ),
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
 
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'A recuperação de senha será adicionada depois.',
-                            ),
-                          ),
-                        );
-                      },
+                      onPressed: carregando
+                          ? null
+                          : recuperarSenha,
                       child: const Text(
                         'Esqueci minha senha',
                         style: TextStyle(
@@ -271,22 +455,32 @@ void entrar() {
                   SizedBox(
                     height: 56,
                     child: ElevatedButton(
-                      onPressed: entrar,
+                      onPressed: carregando ? null : entrar,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF673AB7),
                         foregroundColor: Colors.white,
-                        elevation: 2,
+                        disabledBackgroundColor:
+                            const Color(0xFFB9A5DD),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: const Text(
-                        'Entrar',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      child: carregando
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              'Entrar',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                     ),
                   ),
 
@@ -295,15 +489,17 @@ void entrar() {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text(
-                        'Ainda não possui uma conta?',
-                        style: TextStyle(
-                          color: Color(0xFF666666),
-                          fontSize: 14,
+                      const Flexible(
+                        child: Text(
+                          'Ainda não possui uma conta?',
+                          style: TextStyle(
+                            color: Color(0xFF666666),
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                       TextButton(
-                        onPressed: criarConta,
+                        onPressed: carregando ? null : criarConta,
                         child: const Text(
                           'Criar conta',
                           style: TextStyle(
