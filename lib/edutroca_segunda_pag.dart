@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'cadastro_anuncio.dart';
+import 'chat_service.dart';
+import 'conversa_screen.dart';
+import 'mensagens_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -113,19 +116,24 @@ String campusUsuario = 'Meu campus';
     if (!mounted || resultado == null) return;
 
     setState(() {
+      final categoria = resultado['categoria'] ?? 'Outros';
+
       anuncios.insert(
         0,
         Anuncio(
+          id: resultado['id'] ?? '',
           titulo: resultado['titulo'] ?? 'Novo material',
-          categoria: resultado['categoria'] ?? 'Outros',
+          categoria: categoria,
           tipo: resultado['tipo'] ?? 'Doação',
-          preco: resultado['preco'] ?? resultado['tipo'] ?? 'Doação',
+          preco: resultado['preco'] ?? 'Doação',
           local: resultado['local'] ?? 'Meu campus',
-          icone: iconeDaCategoria(resultado['categoria'] ?? 'Outros'),
-          cor: corDaCategoria(resultado['categoria'] ?? 'Outros'),
+          icone: iconeDaCategoria(categoria),
+          cor: corDaCategoria(categoria),
           imagemUrl: resultado['imagemUrl'] ?? '',
+          vendedorId: resultado['vendedorId'] ?? 'vendedor_demo',
         ),
       );
+
       categoriaSelecionada = 'Todos';
       pesquisa = '';
     });
@@ -305,6 +313,181 @@ String campusUsuario = 'Meu campus';
       },
     );
   }
+
+  void editarAnuncio(int indice) {
+    final anuncio = anuncios[indice];
+    final tituloController = TextEditingController(text: anuncio.titulo);
+    final precoController = TextEditingController(text: anuncio.preco);
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Editar anúncio'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: tituloController,
+                decoration: const InputDecoration(
+                  labelText: 'Nome do material',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: precoController,
+                decoration: const InputDecoration(
+                  labelText: 'Preço ou tipo de oferta',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                setState(() {
+                  anuncios[indice] = Anuncio(
+                    titulo: tituloController.text.trim().isEmpty
+                        ? anuncio.titulo
+                        : tituloController.text.trim(),
+                    categoria: anuncio.categoria,
+                    tipo: anuncio.tipo,
+                    preco: precoController.text.trim().isEmpty
+                        ? anuncio.preco
+                        : precoController.text.trim(),
+                    local: anuncio.local,
+                    icone: anuncio.icone,
+                    cor: anuncio.cor,
+                    imagemUrl: anuncio.imagemUrl,
+                  );
+                });
+
+                Navigator.pop(dialogContext);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Anúncio atualizado.'),
+                    backgroundColor: Color(0xFF4CAF50),
+                  ),
+                );
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void abrirFavoritos() {
+    final anunciosFavoritos = anuncios
+        .where((anuncio) => favoritos.contains(anuncio.titulo))
+        .toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return SizedBox(
+          height: MediaQuery.of(context).size.height * 0.7,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Itens favoritos',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: anunciosFavoritos.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Você ainda não favoritou nenhum item.',
+                          ),
+                        )
+                      : ListView(
+                          children: anunciosFavoritos
+                              .map(_cardAnuncio)
+                              .toList(),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void abrirConfiguracoes() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, atualizarModal) {
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ListTile(
+                    title: Text(
+                      'Configurações',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Receber notificações'),
+                    subtitle: const Text(
+                      'Avisar sobre mensagens e novos anúncios',
+                    ),
+                    value: notificacoesAtivas,
+                    onChanged: (valor) {
+                      atualizarModal(() {
+                        notificacoesAtivas = valor;
+                      });
+                      setState(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.logout,
+                      color: Colors.red,
+                    ),
+                    title: const Text('Sair da conta'),
+                    onTap: () {
+                      Navigator.pop(context);
+
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'A função de sair será conectada ao Firebase depois.',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void abrirDetalhes(Anuncio anuncio) {
     showModalBottomSheet<void>(
       context: context,
@@ -358,13 +541,41 @@ String campusUsuario = 'Meu campus';
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(this.context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Mensagem enviada ao anunciante.'),
-                      ),
-                    );
+                  onPressed: () async {
+                    try {
+                      final idAnuncio = anuncio.id.isEmpty
+                          ? anuncio.titulo.toLowerCase().replaceAll(' ', '_')
+                          : anuncio.id;
+
+                      final conversaId = await ChatService().criarOuAbrirConversa(
+                        anuncioId: idAnuncio,
+                        tituloAnuncio: anuncio.titulo,
+                        vendedorId: anuncio.vendedorId,
+                      );
+
+                      if (!context.mounted) return;
+
+                      Navigator.pop(context);
+
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ConversaScreen(
+                            conversaId: conversaId,
+                            tituloAnuncio: anuncio.titulo,
+                          ),
+                        ),
+                      );
+                    } catch (erro) {
+                      if (!context.mounted) return;
+
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Não foi possível iniciar a conversa: $erro'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
                   },
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: const Text('Tenho interesse'),
@@ -504,9 +715,34 @@ String campusUsuario = 'Meu campus';
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right,
-                  color: Color(0xFF673AB7),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Favoritar',
+                      icon: Icon(
+                        favoritos.contains(anuncio.titulo)
+                            ? Icons.favorite
+                            : Icons.favorite_border,
+                        color: favoritos.contains(anuncio.titulo)
+                            ? Colors.red
+                            : const Color(0xFF673AB7),
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          if (favoritos.contains(anuncio.titulo)) {
+                            favoritos.remove(anuncio.titulo);
+                          } else {
+                            favoritos.add(anuncio.titulo);
+                          }
+                        });
+                      },
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      color: Color(0xFF673AB7),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -602,34 +838,7 @@ String campusUsuario = 'Meu campus';
   }
 
   Widget construirPaginaMensagens() {
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.chat_bubble_outline,
-                size: 70,
-                color: Color(0xFF673AB7),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Mensagens',
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Suas conversas com outros estudantes aparecerão aqui.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFF777777)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return const MensagensScreen();
   }
 
   Widget construirPaginaPerfil() {
@@ -830,6 +1039,7 @@ String campusUsuario = 'Meu campus';
 }
 
 class Anuncio {
+  final String id;
   final String titulo;
   final String categoria;
   final String tipo;
@@ -838,8 +1048,10 @@ class Anuncio {
   final IconData icone;
   final Color cor;
   final String imagemUrl;
+  final String vendedorId;
 
   const Anuncio({
+    this.id = '',
     required this.titulo,
     required this.categoria,
     required this.tipo,
@@ -848,5 +1060,6 @@ class Anuncio {
     required this.icone,
     required this.cor,
     this.imagemUrl = '',
+    this.vendedorId = 'vendedor_demo',
   });
 }

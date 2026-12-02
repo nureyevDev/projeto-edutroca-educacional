@@ -1,0 +1,175 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import 'chat_service.dart';
+
+class ConversaScreen extends StatefulWidget {
+  final String conversaId;
+  final String tituloAnuncio;
+
+  const ConversaScreen({
+    super.key,
+    required this.conversaId,
+    required this.tituloAnuncio,
+  });
+
+  @override
+  State<ConversaScreen> createState() => _ConversaScreenState();
+}
+
+class _ConversaScreenState extends State<ConversaScreen> {
+  final ChatService chatService = ChatService();
+  final TextEditingController mensagemController = TextEditingController();
+  bool enviando = false;
+
+  @override
+  void dispose() {
+    mensagemController.dispose();
+    super.dispose();
+  }
+
+  Future<void> enviar() async {
+    final texto = mensagemController.text.trim();
+    if (texto.isEmpty || enviando) return;
+
+    setState(() => enviando = true);
+    mensagemController.clear();
+
+    try {
+      await chatService.enviarMensagem(
+        conversaId: widget.conversaId,
+        texto: texto,
+      );
+    } catch (erro) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível enviar: $erro')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => enviando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final usuarioId = FirebaseAuth.instance.currentUser?.uid;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F8F8),
+      appBar: AppBar(
+        title: Text(
+          widget.tituloAnuncio,
+          overflow: TextOverflow.ellipsis,
+        ),
+        backgroundColor: const Color(0xFFF8F8F8),
+        foregroundColor: const Color(0xFF673AB7),
+        elevation: 0,
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: chatService.mensagens(widget.conversaId),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Text('Não foi possível carregar as mensagens.'),
+                  );
+                }
+
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                final documentos = snapshot.data?.docs ?? [];
+
+                if (documentos.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'Nenhuma mensagem ainda.\nEnvie uma mensagem para iniciar a conversa.',
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: documentos.length,
+                  itemBuilder: (context, indice) {
+                    final dados = documentos[indice].data();
+                    final minha = dados['remetenteId'] == usuarioId;
+                    final texto = dados['texto'] as String? ?? '';
+
+                    return Align(
+                      alignment: minha
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 310),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: minha
+                              ? const Color(0xFF673AB7)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          texto,
+                          style: TextStyle(
+                            color: minha ? Colors.white : const Color(0xFF333333),
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: mensagemController,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => enviar(),
+                      decoration: InputDecoration(
+                        hintText: 'Digite uma mensagem...',
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    backgroundColor: const Color(0xFF673AB7),
+                    child: IconButton(
+                      onPressed: enviando ? null : enviar,
+                      icon: const Icon(Icons.send, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
