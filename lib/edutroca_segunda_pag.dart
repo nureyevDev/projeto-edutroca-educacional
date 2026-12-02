@@ -12,6 +12,12 @@ class _HomeScreenState extends State<HomeScreen> {
   int itemSelecionado = 0;
   String categoriaSelecionada = 'Todos';
   String pesquisa = '';
+  Set<String> favoritos = {};
+  bool notificacoesAtivas = true;
+
+String nomeUsuario = 'Estudante';
+String emailUsuario = 'estudante@ifpi.edu.br';
+String campusUsuario = 'Meu campus';
 
   List<Anuncio> anuncios = [
     Anuncio(
@@ -132,6 +138,173 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void abrirDadosPessoais() {
+    final nomeController = TextEditingController(text: nomeUsuario);
+    final emailController = TextEditingController(text: emailUsuario);
+    final campusController = TextEditingController(text: campusUsuario);
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Dados pessoais'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nomeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'E-mail',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: campusController,
+                  decoration: const InputDecoration(
+                    labelText: 'Campus',
+                    prefixIcon: Icon(Icons.school_outlined),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                if (nomeController.text.trim().isEmpty ||
+                    emailController.text.trim().isEmpty) {
+                  return;
+                }
+
+                setState(() {
+                  nomeUsuario = nomeController.text.trim();
+                  emailUsuario = emailController.text.trim();
+                  campusUsuario = campusController.text.trim().isEmpty
+                      ? 'Meu campus'
+                      : campusController.text.trim();
+                });
+
+                Navigator.pop(dialogContext);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Dados atualizados com sucesso.'),
+                    backgroundColor: Color(0xFF4CAF50),
+                  ),
+                );
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void abrirMeusAnuncios() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (modalContext) {
+        return StatefulBuilder(
+          builder: (context, atualizarModal) {
+            return SizedBox(
+              height: MediaQuery.of(context).size.height * 0.85,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Meus anúncios',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: anuncios.isEmpty
+                          ? const Center(
+                              child: Text('Você ainda não publicou anúncios.'),
+                            )
+                          : ListView.builder(
+                              itemCount: anuncios.length,
+                              itemBuilder: (context, indice) {
+                                final anuncio = anuncios[indice];
+
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  child: ListTile(
+                                    leading: _imagemAnuncio(anuncio),
+                                    title: Text(anuncio.titulo),
+                                    subtitle: Text(
+                                      '${anuncio.tipo} • ${anuncio.preco}',
+                                    ),
+                                    trailing: PopupMenuButton<String>(
+                                      onSelected: (opcao) {
+                                        if (opcao == 'editar') {
+                                          Navigator.pop(modalContext);
+                                          editarAnuncio(indice);
+                                        }
+
+                                        if (opcao == 'excluir') {
+                                          setState(() {
+                                            anuncios.removeAt(indice);
+                                          });
+
+                                          atualizarModal(() {});
+
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Anúncio excluído.',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (context) => const [
+                                        PopupMenuItem(
+                                          value: 'editar',
+                                          child: Text('Editar'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'excluir',
+                                          child: Text('Excluir'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
   void abrirDetalhes(Anuncio anuncio) {
     showModalBottomSheet<void>(
       context: context,
@@ -466,6 +639,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             const SizedBox(height: 24),
+
             const CircleAvatar(
               radius: 48,
               backgroundColor: Color(0xFFEDE7F6),
@@ -475,28 +649,76 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: Color(0xFF673AB7),
               ),
             ),
+
             const SizedBox(height: 16),
-            const Text(
-              'Meu perfil',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+
+            Text(
+              nomeUsuario,
+              style: const TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+              ),
             ),
+
             const SizedBox(height: 6),
-            const Text(
-              'Gerencie seus dados e anúncios.',
-              style: TextStyle(color: Color(0xFF777777)),
+
+            Text(
+              emailUsuario,
+              style: const TextStyle(
+                color: Color(0xFF777777),
+              ),
             ),
+
+            const SizedBox(height: 4),
+
+            Text(
+              campusUsuario,
+              style: const TextStyle(
+                color: Color(0xFF777777),
+              ),
+            ),
+
             const SizedBox(height: 28),
-            _opcaoPerfil(Icons.person_outline, 'Dados pessoais'),
-            _opcaoPerfil(Icons.inventory_2_outlined, 'Meus anúncios'),
-            _opcaoPerfil(Icons.favorite_border, 'Itens favoritos'),
-            _opcaoPerfil(Icons.settings_outlined, 'Configurações'),
+
+            _opcaoPerfil(
+              icone: Icons.person_outline,
+              titulo: 'Dados pessoais',
+              subtitulo: 'Edite seu nome, e-mail e campus',
+              aoClicar: abrirDadosPessoais,
+            ),
+
+            _opcaoPerfil(
+              icone: Icons.inventory_2_outlined,
+              titulo: 'Meus anúncios',
+              subtitulo: '${anuncios.length} anúncios cadastrados',
+              aoClicar: abrirMeusAnuncios,
+            ),
+
+            _opcaoPerfil(
+              icone: Icons.favorite_border,
+              titulo: 'Itens favoritos',
+              subtitulo: '${favoritos.length} itens salvos',
+              aoClicar: abrirFavoritos,
+            ),
+
+            _opcaoPerfil(
+              icone: Icons.settings_outlined,
+              titulo: 'Configurações',
+              subtitulo: 'Notificações e conta',
+              aoClicar: abrirConfiguracoes,
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _opcaoPerfil(IconData icone, String titulo) {
+  Widget _opcaoPerfil({
+    required IconData icone,
+    required String titulo,
+    required String subtitulo,
+    required VoidCallback aoClicar,
+  }) {
     return Card(
       color: Colors.white,
       elevation: 0,
@@ -505,14 +727,23 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(14),
       ),
       child: ListTile(
-        leading: Icon(icone, color: const Color(0xFF673AB7)),
-        title: Text(titulo),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 4,
+        ),
+        leading: Icon(
+          icone,
+          color: const Color(0xFF673AB7),
+        ),
+        title: Text(
+          titulo,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: Text(subtitulo),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$titulo em desenvolvimento.')),
-          );
-        },
+        onTap: aoClicar,
       ),
     );
   }
