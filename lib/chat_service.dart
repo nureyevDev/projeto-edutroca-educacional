@@ -155,6 +155,67 @@ class ChatService {
     });
   }
 
+  Future<void> excluirMensagem({
+    required String conversaId,
+    required String mensagemId,
+  }) async {
+    final usuarioId = usuarioAtual.uid;
+    final conversa = firestore.collection('conversas').doc(conversaId);
+    final documentoConversa = await conversa.get();
+
+    if (!documentoConversa.exists) {
+      throw Exception('Conversa não encontrada.');
+    }
+
+    final dadosConversa = documentoConversa.data()!;
+    final participantes =
+        List<String>.from(dadosConversa['participantes'] ?? []);
+    if (!participantes.contains(usuarioId)) {
+      throw Exception('Você não participa desta conversa.');
+    }
+
+    final mensagem = conversa.collection('mensagens').doc(mensagemId);
+    final documentoMensagem = await mensagem.get();
+    if (!documentoMensagem.exists) return;
+
+    final dadosMensagem = documentoMensagem.data()!;
+    if (dadosMensagem['remetenteId'] != usuarioId) {
+      throw Exception('Você só pode excluir as suas próprias mensagens.');
+    }
+
+    // Se a mensagem excluída for a última da conversa, o resumo exibido no
+    // histórico (ultimaMensagem) precisa voltar para a mensagem anterior.
+    final ultimasMensagens = await conversa
+        .collection('mensagens')
+        .orderBy('enviadaEm', descending: true)
+        .limit(2)
+        .get();
+
+    final lote = firestore.batch();
+    lote.delete(mensagem);
+
+    if (ultimasMensagens.docs.isNotEmpty &&
+        ultimasMensagens.docs.first.id == mensagemId) {
+      if (ultimasMensagens.docs.length > 1) {
+        final anterior = ultimasMensagens.docs[1].data();
+        lote.update(conversa, {
+          'ultimaMensagem': (anterior['texto'] ?? '').toString(),
+          'ultimaMensagemEm':
+              anterior['enviadaEm'] ?? FieldValue.serverTimestamp(),
+          'atualizadoEm': FieldValue.serverTimestamp(),
+        });
+      } else {
+        lote.update(conversa, {
+          'ultimaMensagem': '',
+          'ultimaMensagemEm': FieldValue.serverTimestamp(),
+          'atualizadoEm': FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    await lote.commit();
+  }
+
   Future<void> excluirConversa(String conversaId) async {
     final conversa = firestore.collection('conversas').doc(conversaId);
     final documento = await conversa.get();

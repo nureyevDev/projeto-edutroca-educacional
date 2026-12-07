@@ -22,6 +22,7 @@ class _ConversaScreenState extends State<ConversaScreen> {
   final ChatService chatService = ChatService();
   final TextEditingController mensagemController = TextEditingController();
   bool enviando = false;
+  bool excluindoMensagem = false;
 
   @override
   void initState() {
@@ -61,6 +62,56 @@ class _ConversaScreenState extends State<ConversaScreen> {
       }
     } finally {
       if (mounted) setState(() => enviando = false);
+    }
+  }
+
+  Future<void> _confirmarExclusaoMensagem(String mensagemId) async {
+    if (excluindoMensagem) return;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir mensagem?'),
+        content: const Text(
+          'Esta mensagem será excluída para você e para a outra pessoa. '
+          'Essa ação não pode ser desfeita.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    setState(() => excluindoMensagem = true);
+    try {
+      await chatService.excluirMensagem(
+        conversaId: widget.conversaId,
+        mensagemId: mensagemId,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mensagem excluída.')),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível excluir: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => excluindoMensagem = false);
     }
   }
 
@@ -108,21 +159,36 @@ class _ConversaScreenState extends State<ConversaScreen> {
                     final minha = dados['remetenteId'] == usuarioId;
                     final texto = (dados['texto'] ?? '').toString();
 
-                    return Align(
-                      alignment: minha ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 310),
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: minha ? const Color(0xFF673AB7) : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Text(
-                          texto,
-                          style: TextStyle(
-                            color: minha ? Colors.white : const Color(0xFF333333),
-                            fontSize: 15,
+                    return GestureDetector(
+                      // Toque prolongado exclui a mensagem, mas só as
+                      // enviadas pelo próprio usuário.
+                      onLongPress: minha
+                          ? () => _confirmarExclusaoMensagem(
+                                documentos[indice].id,
+                              )
+                          : null,
+                      child: Align(
+                        alignment:
+                            minha ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 310),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                minha ? const Color(0xFF673AB7) : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            texto,
+                            style: TextStyle(
+                              color:
+                                  minha ? Colors.white : const Color(0xFF333333),
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ),
