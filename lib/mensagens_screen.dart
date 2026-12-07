@@ -8,14 +8,10 @@ import 'conversa_screen.dart';
 class MensagensScreen extends StatelessWidget {
   const MensagensScreen({super.key});
 
-  String _nomeDaOutraPessoa(Map<String, dynamic> dados, String meuUid) {
+  String _uidDaOutraPessoa(Map<String, dynamic> dados, String meuUid) {
     final compradorId = (dados['compradorId'] ?? '').toString();
     final vendedorId = (dados['vendedorId'] ?? '').toString();
-
-    if (meuUid == compradorId) {
-      return (dados['nomeVendedor'] ?? vendedorId).toString();
-    }
-    return (dados['nomeComprador'] ?? compradorId).toString();
+    return meuUid == compradorId ? vendedorId : compradorId;
   }
 
   int _naoLidas(Map<String, dynamic> dados, String meuUid) {
@@ -123,7 +119,10 @@ class MensagensScreen extends StatelessWidget {
             itemBuilder: (context, indice) {
               final documento = conversas[indice];
               final dados = documento.data();
-              final nomePessoa = _nomeDaOutraPessoa(dados, meuUid);
+              final outroUid = _uidDaOutraPessoa(dados, meuUid);
+              final nomeSalvo = meuUid == (dados['compradorId'] ?? '')
+                  ? (dados['nomeVendedor'] ?? '').toString()
+                  : (dados['nomeComprador'] ?? '').toString();
               final tituloAnuncio = (dados['tituloAnuncio'] ?? 'Anúncio').toString();
               final ultimaMensagem = (dados['ultimaMensagem'] ?? '').toString();
               final naoLidas = _naoLidas(dados, meuUid);
@@ -154,27 +153,69 @@ class MensagensScreen extends StatelessWidget {
                       backgroundColor: Color(0xFFEDE7F6),
                       child: Icon(Icons.person, color: Color(0xFF673AB7)),
                     ),
-                    title: Text(
-                      nomePessoa.isEmpty ? 'Usuário' : nomePessoa,
-                      style: TextStyle(
-                        fontWeight: naoLidas > 0 ? FontWeight.bold : FontWeight.w600,
-                      ),
+                    title: FutureBuilder<String>(
+                      future: nomeSalvo.isNotEmpty
+                          ? Future.value(nomeSalvo)
+                          : chatService.nomeDoUsuario(outroUid),
+                      builder: (context, nomeSnapshot) {
+                        final nome = nomeSnapshot.data ??
+                            (nomeSalvo.isEmpty ? 'Usuário' : nomeSalvo);
+                        return Text(
+                          nome,
+                          style: TextStyle(
+                            fontWeight: naoLidas > 0
+                                ? FontWeight.bold
+                                : FontWeight.w600,
+                          ),
+                        );
+                      },
                     ),
                     subtitle: Text(
                       ultimaMensagem.isEmpty ? tituloAnuncio : '$tituloAnuncio\n$ultimaMensagem',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: naoLidas > 0
-                        ? CircleAvatar(
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (naoLidas > 0)
+                          CircleAvatar(
                             radius: 13,
                             backgroundColor: const Color(0xFF673AB7),
                             child: Text(
                               naoLidas > 99 ? '99+' : '$naoLidas',
-                              style: const TextStyle(color: Colors.white, fontSize: 11),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
                             ),
-                          )
-                        : const Icon(Icons.chevron_right),
+                          ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Opções da conversa',
+                          onSelected: (opcao) {
+                            if (opcao == 'excluir') {
+                              _confirmarExclusao(
+                                context,
+                                chatService,
+                                documento.id,
+                              );
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem<String>(
+                              value: 'excluir',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.delete_outline, color: Colors.red),
+                                  SizedBox(width: 8),
+                                  Text('Excluir conversa'),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                     onTap: () {
                       Navigator.push(
                         context,

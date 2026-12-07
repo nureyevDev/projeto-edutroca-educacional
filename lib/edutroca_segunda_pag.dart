@@ -32,15 +32,18 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Anuncio> anuncios = [];
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
       _anunciosSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _favoritosSubscription;
 
   @override
   void initState() {
     super.initState();
     _carregarUsuario();
     _escutarAnuncios();
+    _escutarFavoritos();
   }
 
-  void _carregarUsuario() {
+  Future<void> _carregarUsuario() async {
     final usuario = FirebaseAuth.instance.currentUser;
     if (usuario == null) return;
 
@@ -48,6 +51,69 @@ class _HomeScreenState extends State<HomeScreen> {
         ? usuario.displayName!.trim()
         : 'Estudante';
     emailUsuario = usuario.email ?? 'E-mail não informado';
+
+    try {
+      final documento = await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(usuario.uid)
+          .get();
+      final dados = documento.data();
+      if (dados != null) {
+        nomeUsuario = (dados['nomeCompleto'] ?? nomeUsuario).toString();
+        emailUsuario = (dados['email'] ?? emailUsuario).toString();
+        campusUsuario = (dados['endereco'] ?? campusUsuario).toString();
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  void _escutarFavoritos() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    _favoritosSubscription = FirebaseFirestore.instance
+        .collection('usuarios')
+        .doc(uid)
+        .collection('favoritos')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        favoritos
+          ..clear()
+          ..addAll(snapshot.docs.map((documento) => documento.id));
+      });
+    });
+  }
+
+  Future<void> _alternarFavorito(Anuncio anuncio) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || anuncio.id.isEmpty) return;
+
+    final referencia = FirebaseFirestore.instance
+        .collection('usuarios')
+        .doc(uid)
+        .collection('favoritos')
+        .doc(anuncio.id);
+
+    try {
+      if (favoritos.contains(anuncio.id)) {
+        await referencia.delete();
+      } else {
+        await referencia.set({
+          'anuncioId': anuncio.id,
+          'salvoEm': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível atualizar o favorito: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   void _escutarAnuncios() {
@@ -113,6 +179,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _anunciosSubscription?.cancel();
+    _favoritosSubscription?.cancel();
     super.dispose();
   }
 
@@ -218,27 +285,52 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Text('Cancelar'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 if (nomeController.text.trim().isEmpty ||
                     emailController.text.trim().isEmpty) {
                   return;
                 }
 
-                setState(() {
-                  nomeUsuario = nomeController.text.trim();
-                  emailUsuario = emailController.text.trim();
-                  campusUsuario = campusController.text.trim().isEmpty
-                      ? 'Meu campus'
-                      : campusController.text.trim();
-                });
+                final usuario = FirebaseAuth.instance.currentUser;
+                final nome = nomeController.text.trim();
+                final email = emailController.text.trim();
+                final endereco = campusController.text.trim().isEmpty
+                    ? 'Meu campus'
+                    : campusController.text.trim();
 
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Dados atualizados com sucesso.'),
-                    backgroundColor: Color(0xFF4CAF50),
-                  ),
-                );
+                try {
+                  if (usuario != null) {
+                    await FirebaseFirestore.instance
+                        .collection('usuarios')
+                        .doc(usuario.uid)
+                        .set({
+                      'nomeCompleto': nome,
+                      'email': email,
+                      'endereco': endereco,
+                      'atualizadoEm': FieldValue.serverTimestamp(),
+                    }, SetOptions(merge: true));
+                    await usuario.updateDisplayName(nome);
+                  }
+
+                  if (!mounted) return;
+                  setState(() {
+                    nomeUsuario = nome;
+                    emailUsuario = email;
+                    campusUsuario = endereco;
+                  });
+                  Navigator.pop(dialogContext);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Dados atualizados com sucesso.'),
+                      backgroundColor: Color(0xFF4CAF50),
+                    ),
+                  );
+                } catch (erro) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Erro ao salvar os dados: $erro')),
+                  );
+                }
               },
               child: const Text('Salvar'),
             ),
@@ -723,15 +815,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     favorito ? Icons.favorite : Icons.favorite_border,
                     color: favorito ? Colors.red : const Color(0xFF673AB7),
                   ),
-                  onPressed: () {
-                    setState(() {
-                      if (favorito) {
-                        favoritos.remove(anuncio.id);
-                      } else {
-                        favoritos.add(anuncio.id);
-                      }
-                    });
-                  },
+                  onPressed: () => _alternarFavorito(anuncio),
                 ),
                 const Icon(Icons.chevron_right, color: Color(0xFF673AB7)),
               ],

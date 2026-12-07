@@ -20,6 +20,22 @@ class ChatService {
     return usuario.email ?? 'Usuário';
   }
 
+  Future<String> nomeDoUsuario(String uid, {String fallback = 'Usuário'}) async {
+    final documento = await firestore.collection('usuarios').doc(uid).get();
+    final dados = documento.data();
+    final nome = (dados?['nomeCompleto'] ?? '').toString().trim();
+    if (nome.isNotEmpty) return nome;
+    final nomeSeparado = '${dados?['nome'] ?? ''} ${dados?['sobrenome'] ?? ''}'.trim();
+    if (nomeSeparado.isNotEmpty) return nomeSeparado;
+    final email = (dados?['email'] ?? '').toString().trim();
+    if (email.isNotEmpty) return email;
+    return fallback;
+  }
+
+  Future<String> _nomeSalvo(String uid, String fallback) {
+    return nomeDoUsuario(uid, fallback: fallback);
+  }
+
   Future<String> criarOuAbrirConversa({
     required String anuncioId,
     required String tituloAnuncio,
@@ -36,6 +52,8 @@ class ChatService {
     }
 
     final participantes = [compradorId, vendedorId]..sort();
+    final nomeComprador = await _nomeSalvo(compradorId, nomeUsuarioAtual);
+    final nomeVendedorSalvo = await _nomeSalvo(vendedorId, vendedorNome);
     final conversaId = '${anuncioId}_${participantes[0]}_${participantes[1]}';
     final referencia = firestore.collection('conversas').doc(conversaId);
     final documento = await referencia.get();
@@ -46,8 +64,8 @@ class ChatService {
         'tituloAnuncio': tituloAnuncio,
         'compradorId': compradorId,
         'vendedorId': vendedorId,
-        'nomeComprador': nomeUsuarioAtual,
-        'nomeVendedor': vendedorNome.trim().isEmpty ? 'Vendedor' : vendedorNome,
+        'nomeComprador': nomeComprador,
+        'nomeVendedor': nomeVendedorSalvo.trim().isEmpty ? 'Vendedor' : nomeVendedorSalvo,
         'participantes': participantes,
         'ultimaMensagem': '',
         'ultimaMensagemEm': FieldValue.serverTimestamp(),
