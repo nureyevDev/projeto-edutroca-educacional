@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
 class CadastroAnuncioScreen extends StatefulWidget {
   const CadastroAnuncioScreen({super.key});
 
@@ -20,6 +24,12 @@ class _CadastroAnuncioScreenState
   String? categoriaSelecionada;
   String? condicaoSelecionada;
   String tipoAnuncio = 'Venda';
+
+  // Foto guardada em base64 no próprio anúncio (Firestore),
+  // sem depender do Firebase Storage/Blaze.
+  Uint8List? fotoBytes;
+  String? fotoBase64;
+  bool publicando = false;
 
   final categorias = [
     'Livros',
@@ -45,7 +55,40 @@ class _CadastroAnuncioScreenState
     super.dispose();
   }
 
+Future<void> selecionarFoto() async {
+  final foto = await ImagePicker().pickImage(
+    source: ImageSource.gallery,
+    maxWidth: 1024,
+    maxHeight: 1024,
+    imageQuality: 70,
+  );
+  if (foto == null) return;
+
+  final bytes = await foto.readAsBytes();
+  if (!mounted) return;
+
+  // O documento do Firestore tem limite de 1 MiB e o base64
+  // aumenta o tamanho em cerca de um terço.
+  if (bytes.length > 600 * 1024) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Essa foto ficou muito grande. Tente outra imagem.',
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
+  }
+
+  setState(() {
+    fotoBytes = bytes;
+    fotoBase64 = base64Encode(bytes);
+  });
+}
+
 Future<void> publicarAnuncio() async {
+  if (publicando) return;
   if (!formKey.currentState!.validate()) {
     return;
   }
@@ -73,6 +116,8 @@ Future<void> publicarAnuncio() async {
     return;
   }
 
+  setState(() => publicando = true);
+
   try {
     final anuncio = {
       'titulo': nomeController.text.trim(),
@@ -84,6 +129,7 @@ Future<void> publicarAnuncio() async {
           ? 'R\$ ${precoController.text.trim()}'
           : tipoAnuncio,
       'local': 'Meu campus',
+      if (fotoBase64 != null) 'fotoBase64': fotoBase64,
       'vendedorId': usuarioAtual.uid,
       'vendedorEmail': usuarioAtual.email,
       'criadoEm': FieldValue.serverTimestamp(),
@@ -107,6 +153,7 @@ Future<void> publicarAnuncio() async {
 
   } catch (erro) {
     if (!mounted) return;
+    setState(() => publicando = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -198,6 +245,10 @@ Future<void> publicarAnuncio() async {
 
               const SizedBox(height: 18),
 
+              campoFoto(),
+
+              const SizedBox(height: 18),
+
               campoDropdown(
                 titulo: 'Condição do material',
                 dica: 'Selecione a condição',
@@ -258,10 +309,10 @@ Future<void> publicarAnuncio() async {
                 width: double.infinity,
                 height: 56,
                 child: ElevatedButton.icon(
-                  onPressed: publicarAnuncio,
+                  onPressed: publicando ? null : publicarAnuncio,
                   icon: const Icon(Icons.publish_outlined),
-                  label: const Text(
-                    'Publicar anúncio',
+                  label: Text(
+                    publicando ? 'Publicando...' : 'Publicar anúncio',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -280,6 +331,75 @@ Future<void> publicarAnuncio() async {
           ),
         ),
       ),
+    );
+  }
+
+  Widget campoFoto() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Foto do material (opcional)',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          onTap: selecionarFoto,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: double.infinity,
+            height: 180,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE0E0E0)),
+            ),
+            child: fotoBytes == null
+                ? const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.add_photo_alternate_outlined,
+                        size: 40,
+                        color: Color(0xFF673AB7),
+                      ),
+                      SizedBox(height: 8),
+                      Text('Toque para escolher uma foto'),
+                    ],
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(
+                      fotoBytes!,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+          ),
+        ),
+        if (fotoBytes != null)
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: selecionarFoto,
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Trocar foto'),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    fotoBytes = null;
+                    fotoBase64 = null;
+                  });
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remover'),
+              ),
+            ],
+          ),
+      ],
     );
   }
 

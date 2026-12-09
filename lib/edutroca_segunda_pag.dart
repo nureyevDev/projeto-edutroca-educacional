@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -157,6 +159,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final categoria = (dados['categoria'] ?? 'Outros').toString();
     final criadoEm = dados['criadoEm'];
 
+    Uint8List? fotoBytes;
+    final fotoBase64 = (dados['fotoBase64'] ?? '').toString();
+    if (fotoBase64.isNotEmpty) {
+      try {
+        fotoBytes = base64Decode(fotoBase64);
+      } on FormatException {
+        fotoBytes = null;
+      }
+    }
+
     DateTime dataCriacao;
     if (criadoEm is Timestamp) {
       dataCriacao = criadoEm.toDate();
@@ -176,6 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
       icone: iconeDaCategoria(categoria),
       cor: corDaCategoria(categoria),
       imagemUrl: (dados['imagemUrl'] ?? '').toString(),
+      fotoBytes: fotoBytes,
       vendedorId: (dados['vendedorId'] ?? '').toString(),
       vendedorEmail: (dados['vendedorEmail'] ?? '').toString(),
       criadoEm: dataCriacao,
@@ -702,6 +715,28 @@ class _HomeScreenState extends State<HomeScreen> {
     double altura = 62,
   }) {
     final imagem = anuncio.imagemUrl.trim();
+    final fotoBytes = anuncio.fotoBytes;
+
+    Widget iconePadrao() {
+      return Icon(anuncio.icone, color: const Color(0xFF673AB7), size: 30);
+    }
+
+    Widget conteudo;
+    if (fotoBytes != null) {
+      conteudo = Image.memory(
+        fotoBytes,
+        fit: BoxFit.cover,
+        errorBuilder: (context, erro, pilha) => iconePadrao(),
+      );
+    } else if (imagem.isNotEmpty) {
+      conteudo = Image.network(
+        imagem,
+        fit: BoxFit.cover,
+        errorBuilder: (context, erro, pilha) => iconePadrao(),
+      );
+    } else {
+      conteudo = iconePadrao();
+    }
 
     return Container(
       width: largura,
@@ -710,20 +745,10 @@ class _HomeScreenState extends State<HomeScreen> {
         color: anuncio.cor,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: imagem.isEmpty
-          ? Icon(anuncio.icone, color: const Color(0xFF673AB7), size: 30)
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.network(
-                imagem,
-                fit: BoxFit.cover,
-                errorBuilder: (context, erro, pilha) => Icon(
-                  anuncio.icone,
-                  color: const Color(0xFF673AB7),
-                  size: 30,
-                ),
-              ),
-            ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: conteudo,
+      ),
     );
   }
 
@@ -1146,6 +1171,7 @@ class Anuncio {
   final IconData icone;
   final Color cor;
   final String imagemUrl;
+  final Uint8List? fotoBytes;
   final String vendedorId;
   final String vendedorEmail;
   final DateTime? criadoEm;
@@ -1162,6 +1188,7 @@ class Anuncio {
     required this.icone,
     required this.cor,
     this.imagemUrl = '',
+    this.fotoBytes,
     this.vendedorId = '',
     this.vendedorEmail = '',
     this.criadoEm,
