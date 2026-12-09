@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'avatar_usuario.dart';
 import 'chat_service.dart';
 import 'conversa_screen.dart';
 
@@ -155,10 +156,7 @@ class MensagensScreen extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEDE7F6),
-                      child: Icon(Icons.person, color: Color(0xFF673AB7)),
-                    ),
+                    leading: AvatarUsuario(uid: outroUid),
                     title: FutureBuilder<String>(
                       future: nomeSalvo.isNotEmpty
                           ? Future.value(nomeSalvo)
@@ -229,6 +227,8 @@ class MensagensScreen extends StatelessWidget {
                           builder: (_) => ConversaScreen(
                             conversaId: documento.id,
                             tituloAnuncio: tituloAnuncio,
+                            outroUsuarioId: outroUid,
+                            nomeOutraPessoa: nomeSalvo,
                           ),
                         ),
                       );

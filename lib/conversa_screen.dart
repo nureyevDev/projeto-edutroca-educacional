@@ -4,16 +4,21 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'avatar_usuario.dart';
 import 'chat_service.dart';
 
 class ConversaScreen extends StatefulWidget {
   final String conversaId;
   final String tituloAnuncio;
+  final String outroUsuarioId;
+  final String nomeOutraPessoa;
 
   const ConversaScreen({
     super.key,
     required this.conversaId,
     required this.tituloAnuncio,
+    this.outroUsuarioId = '',
+    this.nomeOutraPessoa = '',
   });
 
   @override
@@ -148,7 +153,39 @@ class _ConversaScreenState extends State<ConversaScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F8F8),
       appBar: AppBar(
-        title: Text(widget.tituloAnuncio, overflow: TextOverflow.ellipsis),
+        title: Row(
+          children: [
+            AvatarUsuario(uid: widget.outroUsuarioId, radius: 16),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.nomeOutraPessoa.isEmpty
+                        ? widget.tituloAnuncio
+                        : widget.nomeOutraPessoa,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (widget.nomeOutraPessoa.isNotEmpty)
+                    Text(
+                      widget.tituloAnuncio,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF777777),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
         backgroundColor: const Color(0xFFF8F8F8),
         foregroundColor: const Color(0xFF673AB7),
         elevation: 0,

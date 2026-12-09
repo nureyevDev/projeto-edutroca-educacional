@@ -941,6 +941,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 builder: (_) => ConversaScreen(
                                   conversaId: conversaId,
                                   tituloAnuncio: anuncio.titulo,
+                                  outroUsuarioId: anuncio.vendedorId,
                                 ),
                               ),
                             );
