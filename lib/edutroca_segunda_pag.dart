@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'cadastro_anuncio.dart';
@@ -462,67 +463,203 @@ class _HomeScreenState extends State<HomeScreen> {
     final tituloController = TextEditingController(text: anuncio.titulo);
     final precoController = TextEditingController(text: anuncio.preco);
 
+    Uint8List? fotoBytesSelecionada = anuncio.fotoBytes;
+    String? fotoBase64Selecionada;
+    var fotoAlterada = false;
+    var salvando = false;
+
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Editar anúncio'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: tituloController,
-                decoration: const InputDecoration(labelText: 'Nome do material'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: precoController,
-                decoration: const InputDecoration(
-                  labelText: 'Preço ou tipo de oferta',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (anuncio.id.isEmpty) return;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Future<void> selecionarFoto() async {
+              final foto = await ImagePicker().pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 1024,
+                maxHeight: 1024,
+                imageQuality: 70,
+              );
+              if (foto == null) return;
 
-                await FirebaseFirestore.instance
-                    .collection('anuncios')
-                    .doc(anuncio.id)
-                    .update({
-                  'titulo': tituloController.text.trim().isEmpty
-                      ? anuncio.titulo
-                      : tituloController.text.trim(),
-                  'preco': precoController.text.trim().isEmpty
-                      ? anuncio.preco
-                      : precoController.text.trim(),
-                  'atualizadoEm': FieldValue.serverTimestamp(),
-                });
+              final bytes = await foto.readAsBytes();
+              if (!dialogContext.mounted) return;
 
-                if (!dialogContext.mounted) return;
-                Navigator.pop(dialogContext);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
+              // Mesmo limite do cadastro: o documento do Firestore
+              // tem no máximo 1 MiB e o base64 aumenta o tamanho.
+              if (bytes.length > 600 * 1024) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
                   const SnackBar(
-                    content: Text('Anúncio atualizado.'),
-                    backgroundColor: Color(0xFF4CAF50),
+                    content: Text(
+                      'Essa foto ficou muito grande. Tente outra imagem.',
+                    ),
+                    backgroundColor: Colors.red,
                   ),
                 );
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
+                return;
+              }
+
+              setDialogState(() {
+                fotoBytesSelecionada = bytes;
+                fotoBase64Selecionada = base64Encode(bytes);
+                fotoAlterada = true;
+              });
+            }
+
+            return AlertDialog(
+              title: const Text('Editar anúncio'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: salvando ? null : selecionarFoto,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 320,
+                        height: 150,
+                        decoration: BoxDecoration(
+                          color: anuncio.cor,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(0xFFE0E0E0),
+                          ),
+                        ),
+                        child: fotoBytesSelecionada == null
+                            ? const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 38,
+                                    color: Color(0xFF673AB7),
+                                  ),
+                                  SizedBox(height: 8),
+                                  Text('Inserir foto do produto'),
+                                ],
+                              )
+                            : ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Image.memory(
+                                  fotoBytesSelecionada!,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: salvando ? null : selecionarFoto,
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: Text(
+                            fotoBytesSelecionada == null
+                                ? 'Inserir foto'
+                                : 'Trocar foto',
+                          ),
+                        ),
+                        if (fotoBytesSelecionada != null)
+                          TextButton.icon(
+                            onPressed: salvando
+                                ? null
+                                : () {
+                                    setDialogState(() {
+                                      fotoBytesSelecionada = null;
+                                      fotoBase64Selecionada = null;
+                                      fotoAlterada = true;
+                                    });
+                                  },
+                            icon: const Icon(Icons.delete_outline),
+                            label: const Text('Remover'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: tituloController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome do material',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: precoController,
+                      decoration: const InputDecoration(
+                        labelText: 'Preço ou tipo de oferta',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: salvando
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  onPressed: salvando
+                      ? null
+                      : () async {
+                          if (anuncio.id.isEmpty) return;
+                          setDialogState(() => salvando = true);
+
+                          try {
+                            await FirebaseFirestore.instance
+                                .collection('anuncios')
+                                .doc(anuncio.id)
+                                .update({
+                              'titulo':
+                                  tituloController.text.trim().isEmpty
+                                      ? anuncio.titulo
+                                      : tituloController.text.trim(),
+                              'preco': precoController.text.trim().isEmpty
+                                  ? anuncio.preco
+                                  : precoController.text.trim(),
+                              if (fotoAlterada)
+                                'fotoBase64': fotoBase64Selecionada ??
+                                    FieldValue.delete(),
+                              if (fotoAlterada)
+                                'imagemUrl': FieldValue.delete(),
+                              'atualizadoEm':
+                                  FieldValue.serverTimestamp(),
+                            });
+                          } catch (erro) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => salvando = false);
+                            ScaffoldMessenger.of(dialogContext)
+                                .showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Erro ao atualizar o anúncio: $erro',
+                                ),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                            return;
+                          }
+
+                          if (!dialogContext.mounted) return;
+                          Navigator.pop(dialogContext);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Anúncio atualizado.'),
+                              backgroundColor: Color(0xFF4CAF50),
+                            ),
+                          );
+                        },
+                  child: Text(salvando ? 'Salvando...' : 'Salvar'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
   }
-
   void abrirFavoritos() {
     final anunciosFavoritos = anuncios
         .where((anuncio) => favoritos.contains(anuncio.id))
