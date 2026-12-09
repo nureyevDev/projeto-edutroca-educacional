@@ -31,6 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String nomeUsuario = 'Estudante';
   String emailUsuario = 'estudante@ifpi.edu.br';
   String campusUsuario = 'Meu campus';
+  Uint8List? fotoPerfilBytes;
 
   List<Anuncio> anuncios = [];
   // Stream do badge criada uma única vez. Antes, _iconeMensagensComBadge()
@@ -71,6 +72,16 @@ class _HomeScreenState extends State<HomeScreen> {
         nomeUsuario = (dados['nomeCompleto'] ?? nomeUsuario).toString();
         emailUsuario = (dados['email'] ?? emailUsuario).toString();
         campusUsuario = (dados['endereco'] ?? campusUsuario).toString();
+
+        final fotoPerfilBase64 =
+            (dados['fotoPerfilBase64'] ?? '').toString();
+        if (fotoPerfilBase64.isNotEmpty) {
+          try {
+            fotoPerfilBytes = base64Decode(fotoPerfilBase64);
+          } on FormatException {
+            fotoPerfilBytes = null;
+          }
+        }
       }
       if (mounted) setState(() {});
     } catch (_) {}
@@ -263,104 +274,220 @@ class _HomeScreenState extends State<HomeScreen> {
     final emailController = TextEditingController(text: emailUsuario);
     final campusController = TextEditingController(text: campusUsuario);
 
+    Uint8List? fotoSelecionadaBytes = fotoPerfilBytes;
+    String? fotoSelecionadaBase64;
+    var fotoAlterada = false;
+    var salvando = false;
+
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Dados pessoais'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nomeController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nome',
-                    prefixIcon: Icon(Icons.person_outline),
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Future<void> selecionarFotoPerfil() async {
+              final foto = await ImagePicker().pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 512,
+                maxHeight: 512,
+                imageQuality: 80,
+              );
+              if (foto == null) return;
+
+              final bytes = await foto.readAsBytes();
+              if (!dialogContext.mounted) return;
+
+              final fotoBase64 = base64Encode(bytes);
+
+              // Limite de 1 MB para o texto em base64, mantendo o
+              // documento do perfil abaixo do limite do Firestore.
+              if (fotoBase64.length > 1000000) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Essa foto ficou muito grande. Tente outra imagem.',
+                    ),
+                    backgroundColor: Colors.red,
                   ),
+                );
+                return;
+              }
+
+              setDialogState(() {
+                fotoSelecionadaBytes = bytes;
+                fotoSelecionadaBase64 = fotoBase64;
+                fotoAlterada = true;
+              });
+            }
+
+            return AlertDialog(
+              title: const Text('Dados pessoais'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: salvando ? null : selecionarFotoPerfil,
+                      customBorder: const CircleBorder(),
+                      child: CircleAvatar(
+                        radius: 44,
+                        backgroundColor: const Color(0xFFEDE7F6),
+                        backgroundImage: fotoSelecionadaBytes == null
+                            ? null
+                            : MemoryImage(fotoSelecionadaBytes!),
+                        child: fotoSelecionadaBytes == null
+                            ? const Icon(
+                                Icons.add_a_photo_outlined,
+                                size: 34,
+                                color: Color(0xFF673AB7),
+                              )
+                            : null,
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed:
+                              salvando ? null : selecionarFotoPerfil,
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: Text(
+                            fotoSelecionadaBytes == null
+                                ? 'Inserir foto'
+                                : 'Trocar foto',
+                          ),
+                        ),
+                        if (fotoSelecionadaBytes != null)
+                          TextButton.icon(
+                            onPressed: salvando
+                                ? null
+                                : () {
+                                    setDialogState(() {
+                                      fotoSelecionadaBytes = null;
+                                      fotoSelecionadaBase64 = null;
+                                      fotoAlterada = true;
+                                    });
+                                  },
+                            icon: const Icon(Icons.delete_outline),
+                            label: const Text('Remover'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: nomeController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'E-mail',
+                        prefixIcon: Icon(Icons.email_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: campusController,
+                      decoration: const InputDecoration(
+                        labelText: 'Campus',
+                        prefixIcon: Icon(Icons.school_outlined),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'E-mail',
-                    prefixIcon: Icon(Icons.email_outlined),
-                  ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: salvando
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: campusController,
-                  decoration: const InputDecoration(
-                    labelText: 'Campus',
-                    prefixIcon: Icon(Icons.school_outlined),
-                  ),
+                ElevatedButton(
+                  onPressed: salvando
+                      ? null
+                      : () async {
+                          if (nomeController.text.trim().isEmpty ||
+                              emailController.text.trim().isEmpty) {
+                            return;
+                          }
+
+                          final usuario =
+                              FirebaseAuth.instance.currentUser;
+                          final nome = nomeController.text.trim();
+                          final email = emailController.text.trim();
+                          final endereco =
+                              campusController.text.trim().isEmpty
+                                  ? 'Meu campus'
+                                  : campusController.text.trim();
+
+                          setDialogState(() => salvando = true);
+
+                          try {
+                            if (usuario != null) {
+                              await FirebaseFirestore.instance
+                                  .collection('usuarios')
+                                  .doc(usuario.uid)
+                                  .set({
+                                'nomeCompleto': nome,
+                                'email': email,
+                                'endereco': endereco,
+                                if (fotoAlterada)
+                                  'fotoPerfilBase64':
+                                      fotoSelecionadaBase64 ??
+                                          FieldValue.delete(),
+                                'atualizadoEm':
+                                    FieldValue.serverTimestamp(),
+                              }, SetOptions(merge: true));
+                              await usuario.updateDisplayName(nome);
+                            }
+
+                            if (!mounted) return;
+                            setState(() {
+                              nomeUsuario = nome;
+                              emailUsuario = email;
+                              campusUsuario = endereco;
+                              if (fotoAlterada) {
+                                fotoPerfilBytes = fotoSelecionadaBytes;
+                              }
+                            });
+                            if (!dialogContext.mounted) return;
+                            Navigator.pop(dialogContext);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Dados atualizados com sucesso.',
+                                ),
+                                backgroundColor: Color(0xFF4CAF50),
+                              ),
+                            );
+                          } catch (erro) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => salvando = false);
+                            ScaffoldMessenger.of(dialogContext)
+                                .showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Erro ao salvar os dados: $erro',
+                                ),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                  child: Text(salvando ? 'Salvando...' : 'Salvar'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (nomeController.text.trim().isEmpty ||
-                    emailController.text.trim().isEmpty) {
-                  return;
-                }
-
-                final usuario = FirebaseAuth.instance.currentUser;
-                final nome = nomeController.text.trim();
-                final email = emailController.text.trim();
-                final endereco = campusController.text.trim().isEmpty
-                    ? 'Meu campus'
-                    : campusController.text.trim();
-
-                try {
-                  if (usuario != null) {
-                    await FirebaseFirestore.instance
-                        .collection('usuarios')
-                        .doc(usuario.uid)
-                        .set({
-                      'nomeCompleto': nome,
-                      'email': email,
-                      'endereco': endereco,
-                      'atualizadoEm': FieldValue.serverTimestamp(),
-                    }, SetOptions(merge: true));
-                    await usuario.updateDisplayName(nome);
-                  }
-
-                  if (!mounted) return;
-                  setState(() {
-                    nomeUsuario = nome;
-                    emailUsuario = email;
-                    campusUsuario = endereco;
-                  });
-                  if (!dialogContext.mounted) return;
-                  Navigator.pop(dialogContext);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Dados atualizados com sucesso.'),
-                      backgroundColor: Color(0xFF4CAF50),
-                    ),
-                  );
-                } catch (erro) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Erro ao salvar os dados: $erro')),
-                  );
-                }
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
+            );
+          },
         );
       },
     );
   }
-
   List<Anuncio> get meusAnuncios {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return [];
@@ -1117,10 +1244,19 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             const SizedBox(height: 24),
-            const CircleAvatar(
+            CircleAvatar(
               radius: 48,
-              backgroundColor: Color(0xFFEDE7F6),
-              child: Icon(Icons.person, size: 56, color: Color(0xFF673AB7)),
+              backgroundColor: const Color(0xFFEDE7F6),
+              backgroundImage: fotoPerfilBytes == null
+                  ? null
+                  : MemoryImage(fotoPerfilBytes!),
+              child: fotoPerfilBytes == null
+                  ? const Icon(
+                      Icons.person,
+                      size: 56,
+                      color: Color(0xFF673AB7),
+                    )
+                  : null,
             ),
             const SizedBox(height: 16),
             Text(
@@ -1135,7 +1271,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _opcaoPerfil(
               icone: Icons.person_outline,
               titulo: 'Dados pessoais',
-              subtitulo: 'Edite seu nome, e-mail e campus',
+              subtitulo: 'Edite sua foto, nome, e-mail e campus',
               aoClicar: abrirDadosPessoais,
             ),
             _opcaoPerfil(
