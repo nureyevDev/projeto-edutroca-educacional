@@ -883,6 +883,196 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void abrirAlterarSenha() {
+    final senhaAtualController = TextEditingController();
+    final novaSenhaController = TextEditingController();
+    final confirmarSenhaController = TextEditingController();
+    var mostrarSenhas = false;
+    var salvando = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Widget campoSenha({
+              required TextEditingController controller,
+              required String rotulo,
+            }) {
+              return TextField(
+                controller: controller,
+                obscureText: !mostrarSenhas,
+                decoration: InputDecoration(
+                  labelText: rotulo,
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    tooltip: mostrarSenhas
+                        ? 'Ocultar senhas'
+                        : 'Mostrar senhas',
+                    icon: Icon(
+                      mostrarSenhas
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed: () {
+                      setDialogState(
+                        () => mostrarSenhas = !mostrarSenhas,
+                      );
+                    },
+                  ),
+                ),
+              );
+            }
+
+            void mostrarErro(String mensagem) {
+              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                SnackBar(
+                  content: Text(mensagem),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+
+            return AlertDialog(
+              title: const Text('Alterar senha'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    campoSenha(
+                      controller: senhaAtualController,
+                      rotulo: 'Senha atual',
+                    ),
+                    const SizedBox(height: 12),
+                    campoSenha(
+                      controller: novaSenhaController,
+                      rotulo: 'Nova senha',
+                    ),
+                    const SizedBox(height: 12),
+                    campoSenha(
+                      controller: confirmarSenhaController,
+                      rotulo: 'Confirmar nova senha',
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: salvando
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  onPressed: salvando
+                      ? null
+                      : () async {
+                          final senhaAtual = senhaAtualController.text;
+                          final novaSenha = novaSenhaController.text;
+                          final confirmarSenha =
+                              confirmarSenhaController.text;
+
+                          if (senhaAtual.isEmpty ||
+                              novaSenha.isEmpty ||
+                              confirmarSenha.isEmpty) {
+                            mostrarErro('Preencha todos os campos.');
+                            return;
+                          }
+                          if (novaSenha.length < 6) {
+                            mostrarErro(
+                              'A nova senha precisa ter pelo menos '
+                              '6 caracteres.',
+                            );
+                            return;
+                          }
+                          if (novaSenha != confirmarSenha) {
+                            mostrarErro(
+                              'A confirmação não é igual à nova senha.',
+                            );
+                            return;
+                          }
+                          if (novaSenha == senhaAtual) {
+                            mostrarErro(
+                              'A nova senha precisa ser diferente '
+                              'da senha atual.',
+                            );
+                            return;
+                          }
+
+                          final usuario =
+                              FirebaseAuth.instance.currentUser;
+                          final email = usuario?.email;
+                          if (usuario == null || email == null) {
+                            mostrarErro(
+                              'Você precisa estar logado para '
+                              'alterar a senha.',
+                            );
+                            return;
+                          }
+
+                          setDialogState(() => salvando = true);
+
+                          try {
+                            // Confirma a identidade com a senha atual
+                            // antes de trocar, como o Firebase exige.
+                            final credencial =
+                                EmailAuthProvider.credential(
+                              email: email,
+                              password: senhaAtual,
+                            );
+                            await usuario
+                                .reauthenticateWithCredential(credencial);
+                            await usuario.updatePassword(novaSenha);
+                          } on FirebaseAuthException catch (erro) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => salvando = false);
+                            mostrarErro(
+                              switch (erro.code) {
+                                'wrong-password' ||
+                                'invalid-credential' =>
+                                  'Senha atual incorreta.',
+                                'weak-password' =>
+                                  'A nova senha é muito fraca.',
+                                'network-request-failed' =>
+                                  'Sem conexão. Tente novamente.',
+                                _ =>
+                                  'Não foi possível alterar a senha. '
+                                      'Tente novamente.',
+                              },
+                            );
+                            return;
+                          } catch (_) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => salvando = false);
+                            mostrarErro(
+                              'Não foi possível alterar a senha. '
+                              'Tente novamente.',
+                            );
+                            return;
+                          }
+
+                          if (!dialogContext.mounted) return;
+                          Navigator.pop(dialogContext);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Senha alterada com sucesso.',
+                              ),
+                              backgroundColor: Color(0xFF4CAF50),
+                            ),
+                          );
+                        },
+                  child: Text(salvando ? 'Salvando...' : 'Salvar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void abrirConfiguracoes() {
     showModalBottomSheet<void>(
       context: context,
@@ -906,6 +1096,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     onChanged: (valor) {
                       atualizarModal(() => notificacoesAtivas = valor);
                       setState(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.lock_outline,
+                      color: Color(0xFF673AB7),
+                    ),
+                    title: const Text('Alterar senha'),
+                    subtitle: const Text('Troque a senha da sua conta'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      abrirAlterarSenha();
                     },
                   ),
                   ListTile(
