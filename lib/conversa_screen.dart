@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chat_service.dart';
 
@@ -23,11 +25,14 @@ class _ConversaScreenState extends State<ConversaScreen> {
   final TextEditingController mensagemController = TextEditingController();
   bool enviando = false;
   bool excluindoMensagem = false;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _mensagensSubscription;
 
   @override
   void initState() {
     super.initState();
     _marcarComoLida();
+    _escutarMensagensParaMarcarLidas();
   }
 
   Future<void> _marcarComoLida() async {
@@ -36,8 +41,29 @@ class _ConversaScreenState extends State<ConversaScreen> {
     } catch (_) {}
   }
 
+  // Além de marcar ao abrir, marca de novo quando chega uma mensagem
+  // nova da outra pessoa com esta tela aberta. Sem isso, o contador
+  // sobe ao receber e continua como não lida ao sair da conversa,
+  // mesmo com a mensagem já vista.
+  void _escutarMensagensParaMarcarLidas() {
+    final usuarioId = FirebaseAuth.instance.currentUser?.uid;
+    if (usuarioId == null) return;
+
+    _mensagensSubscription = chatService
+        .mensagens(widget.conversaId)
+        .listen((snapshot) {
+      if (snapshot.docs.isEmpty) return;
+      final ultima = snapshot.docs.first.data();
+      if (ultima['remetenteId'] != null &&
+          ultima['remetenteId'] != usuarioId) {
+        _marcarComoLida();
+      }
+    }, onError: (_) {});
+  }
+
   @override
   void dispose() {
+    _mensagensSubscription?.cancel();
     mensagemController.dispose();
     super.dispose();
   }

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'cadastro_anuncio.dart';
 import 'chat_service.dart';
@@ -30,6 +30,12 @@ class _HomeScreenState extends State<HomeScreen> {
   String campusUsuario = 'Meu campus';
 
   List<Anuncio> anuncios = [];
+  // Stream do badge criada uma única vez. Antes, _iconeMensagensComBadge()
+  // criava uma stream nova a cada rebuild (e era chamado duas vezes,
+  // para o ícone normal e o selecionado), o que fazia o badge piscar
+  // e gerava leituras repetidas no Firestore.
+  late final Stream<int> _mensagensNaoLidasStream =
+      ChatService().totalMensagensNaoLidas();
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
       _anunciosSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
@@ -318,6 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     emailUsuario = email;
                     campusUsuario = endereco;
                   });
+                  if (!dialogContext.mounted) return;
                   Navigator.pop(dialogContext);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -487,6 +494,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 if (!dialogContext.mounted) return;
                 Navigator.pop(dialogContext);
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Anúncio atualizado.'),
@@ -1016,7 +1024,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _iconeMensagensComBadge() {
     return StreamBuilder<int>(
-      stream: ChatService().totalMensagensNaoLidas(),
+      stream: _mensagensNaoLidasStream,
       builder: (context, snapshot) {
         final quantidade = snapshot.data ?? 0;
         return Stack(

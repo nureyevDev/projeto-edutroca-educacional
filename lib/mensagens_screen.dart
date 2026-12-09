@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chat_service.dart';
 import 'conversa_screen.dart';
@@ -31,9 +31,11 @@ class MensagensScreen extends StatelessWidget {
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Excluir conversa?'),
+        title: const Text('Excluir conversa para você?'),
         content: const Text(
-          'A conversa e todas as mensagens serão excluídas. Essa ação não pode ser desfeita.',
+          'A conversa some da sua lista, mas continua para a outra '
+          'pessoa. Se ela mandar uma mensagem nova, a conversa volta '
+          'a aparecer para você.',
         ),
         actions: [
           TextButton(
@@ -52,10 +54,10 @@ class MensagensScreen extends StatelessWidget {
     if (confirmar != true) return;
 
     try {
-      await chatService.excluirConversa(conversaId);
+      await chatService.excluirConversaParaMim(conversaId);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Conversa excluída.')),
+        const SnackBar(content: Text('Conversa excluída para você.')),
       );
     } catch (erro) {
       if (!context.mounted) return;
@@ -84,7 +86,11 @@ class MensagensScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final conversas = [...(snapshot.data?.docs ?? [])];
+          final conversas = [...(snapshot.data?.docs ?? [])]
+            ..removeWhere(
+              (documento) =>
+                  chatService.conversaOcultaParaMim(documento.data()),
+            );
           conversas.sort((a, b) {
             final dataA = a.data()['atualizadoEm'] as Timestamp?;
             final dataB = b.data()['atualizadoEm'] as Timestamp?;
@@ -115,7 +121,7 @@ class MensagensScreen extends StatelessWidget {
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             itemCount: conversas.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, indice) {
               final documento = conversas[indice];
               final dados = documento.data();
@@ -208,7 +214,7 @@ class MensagensScreen extends StatelessWidget {
                                 children: [
                                   Icon(Icons.delete_outline, color: Colors.red),
                                   SizedBox(width: 8),
-                                  Text('Excluir conversa'),
+                                  Text('Excluir para mim'),
                                 ],
                               ),
                             ),

@@ -58,7 +58,16 @@ class ChatService {
     final referencia = firestore.collection('conversas').doc(conversaId);
     final documento = await referencia.get();
 
-    if (!documento.exists) {
+    if (documento.exists) {
+      // Se o comprador tinha excluído a conversa só para ele,
+      // abrir de novo pelo anúncio traz a conversa de volta.
+      final ocultadaEmPor = documento.data()?['ocultadaEmPor'];
+      if (ocultadaEmPor is Map && ocultadaEmPor.containsKey(compradorId)) {
+        await referencia.update({
+          'ocultadaEmPor.$compradorId': FieldValue.delete(),
+        });
+      }
+    } else {
       await referencia.set({
         'anuncioId': anuncioId,
         'tituloAnuncio': tituloAnuncio,
@@ -94,11 +103,24 @@ class ChatService {
         .snapshots();
   }
 
+  // Conversa excluída só para mim fica oculta até chegar uma
+  // mensagem nova depois do momento em que foi ocultada.
+  bool conversaOcultaParaMim(Map<String, dynamic> dados) {
+    final ocultadaEmPor = dados['ocultadaEmPor'];
+    if (ocultadaEmPor is! Map) return false;
+    final ocultadaEm = ocultadaEmPor[usuarioAtual.uid];
+    if (ocultadaEm is! Timestamp) return false;
+    final atualizadoEm = dados['atualizadoEm'];
+    if (atualizadoEm is! Timestamp) return true;
+    return !atualizadoEm.toDate().isAfter(ocultadaEm.toDate());
+  }
+
   Stream<int> totalMensagensNaoLidas() {
     return minhasConversas().map((snapshot) {
       var total = 0;
       for (final documento in snapshot.docs) {
         final dados = documento.data();
+        if (conversaOcultaParaMim(dados)) continue;
         final mapa = dados['naoLidasPor'];
         if (mapa is Map) {
           final valor = mapa[usuarioAtual.uid];
@@ -141,18 +163,23 @@ class ChatService {
       orElse: () => '',
     );
 
-    await conversa.collection('mensagens').add({
+    // Mensagem e atualização da conversa vão no mesmo lote: ou grava
+    // tudo, ou não grava nada. Assim a mensagem nunca fica salva sem
+    // incrementar o contador de não lidas do destinatário.
+    final novaMensagem = conversa.collection('mensagens').doc();
+    final lote = firestore.batch();
+    lote.set(novaMensagem, {
       'remetenteId': usuarioId,
       'texto': mensagem,
       'enviadaEm': FieldValue.serverTimestamp(),
     });
-
-    await conversa.update({
+    lote.update(conversa, {
       'ultimaMensagem': mensagem,
       'ultimaMensagemEm': FieldValue.serverTimestamp(),
       'atualizadoEm': FieldValue.serverTimestamp(),
       if (destinatarioId.isNotEmpty) 'naoLidasPor.$destinatarioId': FieldValue.increment(1),
     });
+    await lote.commit();
   }
 
   Future<void> excluirMensagem({
@@ -216,7 +243,10 @@ class ChatService {
     await lote.commit();
   }
 
-  Future<void> excluirConversa(String conversaId) async {
+  // Exclui a conversa só para o usuário atual: ela some da lista
+  // dele, mas continua existindo para a outra pessoa, com todo o
+  // histórico. Se chegar uma mensagem nova, ela volta a aparecer.
+  Future<void> excluirConversaParaMim(String conversaId) async {
     final conversa = firestore.collection('conversas').doc(conversaId);
     final documento = await conversa.get();
     if (!documento.exists) return;
@@ -227,12 +257,9 @@ class ChatService {
       throw Exception('Você não participa desta conversa.');
     }
 
-    final mensagens = await conversa.collection('mensagens').get();
-    final lote = firestore.batch();
-    for (final mensagem in mensagens.docs) {
-      lote.delete(mensagem.reference);
-    }
-    lote.delete(conversa);
-    await lote.commit();
+    await conversa.update({
+      'ocultadaEmPor.${usuarioAtual.uid}': FieldValue.serverTimestamp(),
+      'naoLidasPor.${usuarioAtual.uid}': 0,
+    });
   }
 }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 class CadastroAnuncioScreen extends StatefulWidget {
@@ -358,7 +358,7 @@ Future<void> publicarAnuncio() async {
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: valor,
+          initialValue: valor,
           hint: Text(dica),
           validator: (valor) {
             if (valor == null || valor.isEmpty) {
