@@ -28,6 +28,32 @@ class _HomeScreenState extends State<HomeScreen> {
   bool carregandoAnuncios = true;
   String? erroAnuncios;
 
+  static const listaCampi = [
+    'Altos',
+    'Angical',
+    'Barras',
+    'Campo Maior',
+    'Cocal',
+    'Corrente',
+    'Esperantina',
+    'Floriano',
+    'José de Freitas',
+    'Oeiras',
+    'Parnaíba',
+    'Paulistana',
+    'Pedro II',
+    'Picos',
+    'Pio IX',
+    'Piripiri',
+    'São João do Piauí',
+    'São Raimundo Nonato',
+    'Teresina Central',
+    'Teresina Dirceu Arcoverde',
+    'Teresina Zona Sul',
+    'Uruçuí',
+    'Valença',
+  ];
+
   String nomeUsuario = 'Estudante';
   String emailUsuario = 'estudante@ifpi.edu.br';
   String campusUsuario = 'Meu campus';
@@ -272,7 +298,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void abrirDadosPessoais() {
     final nomeController = TextEditingController(text: nomeUsuario);
     final emailController = TextEditingController(text: emailUsuario);
-    final campusController = TextEditingController(text: campusUsuario);
+
+    // O valor salvo pode vir como "Campus Teresina Central";
+    // na lista ele aparece só como "Teresina Central".
+    final campusAtual = campusUsuario.startsWith('Campus ')
+        ? campusUsuario.substring('Campus '.length)
+        : campusUsuario;
+    String? campusSelecionado =
+        listaCampi.contains(campusAtual) ? campusAtual : null;
 
     Uint8List? fotoSelecionadaBytes = fotoPerfilBytes;
     String? fotoSelecionadaBase64;
@@ -390,12 +423,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: campusController,
+                    DropdownButtonFormField<String>(
+                      initialValue: campusSelecionado,
+                      isExpanded: true,
+                      menuMaxHeight: 320,
+                      hint: const Text('Selecione seu campus'),
                       decoration: const InputDecoration(
                         labelText: 'Campus',
                         prefixIcon: Icon(Icons.school_outlined),
                       ),
+                      items: listaCampi
+                          .map(
+                            (campus) => DropdownMenuItem<String>(
+                              value: campus,
+                              child: Text(campus),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: salvando
+                          ? null
+                          : (valor) {
+                              setDialogState(
+                                () => campusSelecionado = valor,
+                              );
+                            },
                     ),
                   ],
                 ),
@@ -416,14 +467,22 @@ class _HomeScreenState extends State<HomeScreen> {
                             return;
                           }
 
+                          if (campusSelecionado == null) {
+                            ScaffoldMessenger.of(dialogContext)
+                                .showSnackBar(
+                              const SnackBar(
+                                content: Text('Selecione seu campus.'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                            return;
+                          }
+
                           final usuario =
                               FirebaseAuth.instance.currentUser;
                           final nome = nomeController.text.trim();
                           final email = emailController.text.trim();
-                          final endereco =
-                              campusController.text.trim().isEmpty
-                                  ? 'Meu campus'
-                                  : campusController.text.trim();
+                          final endereco = 'Campus $campusSelecionado';
 
                           setDialogState(() => salvando = true);
 
@@ -436,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 'nomeCompleto': nome,
                                 'email': email,
                                 'endereco': endereco,
+                                'campus': campusSelecionado,
                                 if (fotoAlterada)
                                   'fotoPerfilBase64':
                                       fotoSelecionadaBase64 ??
