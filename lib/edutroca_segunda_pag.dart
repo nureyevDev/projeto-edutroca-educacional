@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'cadastro_anuncio.dart';
+import 'campi.dart';
 import 'chat_service.dart';
 import 'conversa_screen.dart';
 import 'mensagens_screen.dart';
@@ -25,34 +26,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String pesquisa = '';
   final Set<String> favoritos = {};
   bool notificacoesAtivas = true;
+  bool somenteMeuCampus = false;
+  String? campusPerfil;
   bool carregandoAnuncios = true;
   String? erroAnuncios;
-
-  static const listaCampi = [
-    'Altos',
-    'Angical',
-    'Barras',
-    'Campo Maior',
-    'Cocal',
-    'Corrente',
-    'Esperantina',
-    'Floriano',
-    'José de Freitas',
-    'Oeiras',
-    'Parnaíba',
-    'Paulistana',
-    'Pedro II',
-    'Picos',
-    'Pio IX',
-    'Piripiri',
-    'São João do Piauí',
-    'São Raimundo Nonato',
-    'Teresina Central',
-    'Teresina Dirceu Arcoverde',
-    'Teresina Zona Sul',
-    'Uruçuí',
-    'Valença',
-  ];
 
   String nomeUsuario = 'Estudante';
   String emailUsuario = 'estudante@ifpi.edu.br';
@@ -98,6 +75,15 @@ class _HomeScreenState extends State<HomeScreen> {
         nomeUsuario = (dados['nomeCompleto'] ?? nomeUsuario).toString();
         emailUsuario = (dados['email'] ?? emailUsuario).toString();
         campusUsuario = (dados['endereco'] ?? campusUsuario).toString();
+        final campusSalvo = (dados['campus'] ?? '').toString().trim();
+        if (campusSalvo.isNotEmpty) {
+          campusPerfil = campusSalvo;
+        } else if (campusUsuario.startsWith('Campus ')) {
+          campusPerfil = campusUsuario.substring('Campus '.length);
+        }
+        if (dados['notificacoesAtivas'] is bool) {
+          notificacoesAtivas = dados['notificacoesAtivas'] as bool;
+        }
 
         final fotoPerfilBase64 =
             (dados['fotoPerfilBase64'] ?? '').toString();
@@ -165,6 +151,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _escutarAnuncios() {
     _anunciosSubscription = FirebaseFirestore.instance
         .collection('anuncios')
+        .orderBy('criadoEm', descending: true)
+        .limit(50)
         .snapshots()
         .listen(
       (snapshot) {
@@ -223,6 +211,8 @@ class _HomeScreenState extends State<HomeScreen> {
       tipo: (dados['tipo'] ?? 'Doação').toString(),
       preco: (dados['preco'] ?? 'Doação').toString(),
       local: (dados['local'] ?? 'Meu campus').toString(),
+      campus: (dados['campus'] ?? '').toString(),
+      status: (dados['status'] ?? 'disponivel').toString(),
       icone: iconeDaCategoria(categoria),
       cor: corDaCategoria(categoria),
       imagemUrl: (dados['imagemUrl'] ?? '').toString(),
@@ -250,7 +240,14 @@ class _HomeScreenState extends State<HomeScreen> {
           anuncio.titulo.toLowerCase().contains(termo) ||
           anuncio.descricao.toLowerCase().contains(termo) ||
           anuncio.categoria.toLowerCase().contains(termo);
-      return correspondeCategoria && correspondePesquisa;
+      final correspondeCampus = !somenteMeuCampus ||
+          campusPerfil == null ||
+          anuncio.campus == campusPerfil ||
+          anuncio.local == 'Campus $campusPerfil';
+      return anuncio.status != 'concluido' &&
+          correspondeCategoria &&
+          correspondePesquisa &&
+          correspondeCampus;
     }).toList();
   }
 
@@ -416,9 +413,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: emailController,
+                      readOnly: true,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        labelText: 'E-mail',
+                        labelText: 'E-mail de login',
+                        helperText:
+                            'Para trocar o e-mail de login, use a '
+                            'recuperação de conta.',
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
                     ),
@@ -586,7 +587,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 leading: _imagemAnuncio(anuncio),
                                 title: Text(anuncio.titulo),
                                 subtitle: Text(
-                                  '${anuncio.tipo} • ${anuncio.preco}',
+                                  '${anuncio.tipo} • ${anuncio.preco} • ${rotuloStatus(anuncio.status)}',
                                 ),
                                 trailing: PopupMenuButton<String>(
                                   onSelected: (opcao) {
@@ -624,6 +625,32 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> excluirAnuncio(Anuncio anuncio) async {
     if (anuncio.id.isEmpty) return;
 
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir anúncio?'),
+        content: Text(
+          'O anúncio "${anuncio.titulo}" será excluído e não '
+          'aparecerá mais para outros estudantes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
     try {
       await FirebaseFirestore.instance
           .collection('anuncios')
@@ -646,6 +673,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  String rotuloStatus(String status) {
+    return switch (status) {
+      'reservado' => 'Reservado',
+      'concluido' => 'Concluído',
+      _ => 'Disponível',
+    };
+  }
+
   void editarAnuncio(Anuncio anuncio) {
     final tituloController = TextEditingController(text: anuncio.titulo);
     final precoController = TextEditingController(text: anuncio.preco);
@@ -654,6 +689,7 @@ class _HomeScreenState extends State<HomeScreen> {
     String? fotoBase64Selecionada;
     var fotoAlterada = false;
     var salvando = false;
+    var statusSelecionado = anuncio.status;
 
     showDialog<void>(
       context: context,
@@ -776,6 +812,36 @@ class _HomeScreenState extends State<HomeScreen> {
                         labelText: 'Preço ou tipo de oferta',
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: statusSelecionado,
+                      decoration: const InputDecoration(
+                        labelText: 'Status do anúncio',
+                        prefixIcon: Icon(Icons.flag_outlined),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'disponivel',
+                          child: Text('Disponível'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'reservado',
+                          child: Text('Reservado'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'concluido',
+                          child: Text('Concluído'),
+                        ),
+                      ],
+                      onChanged: salvando
+                          ? null
+                          : (valor) {
+                              if (valor == null) return;
+                              setDialogState(
+                                () => statusSelecionado = valor,
+                              );
+                            },
+                    ),
                   ],
                 ),
               ),
@@ -805,6 +871,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               'preco': precoController.text.trim().isEmpty
                                   ? anuncio.preco
                                   : precoController.text.trim(),
+                              'status': statusSelecionado,
                               if (fotoAlterada)
                                 'fotoBase64': fotoBase64Selecionada ??
                                     FieldValue.delete(),
@@ -1091,11 +1158,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SwitchListTile(
                     title: const Text('Receber notificações'),
-                    subtitle: const Text('Avisar sobre mensagens e novos anúncios'),
+                    subtitle: const Text(
+                      'Preferência salva na conta; avisos push em breve',
+                    ),
                     value: notificacoesAtivas,
-                    onChanged: (valor) {
+                    onChanged: (valor) async {
                       atualizarModal(() => notificacoesAtivas = valor);
                       setState(() {});
+                      final uid =
+                          FirebaseAuth.instance.currentUser?.uid;
+                      if (uid == null) return;
+                      try {
+                        await FirebaseFirestore.instance
+                            .collection('usuarios')
+                            .doc(uid)
+                            .set(
+                          {'notificacoesAtivas': valor},
+                          SetOptions(merge: true),
+                        );
+                      } catch (_) {}
                     },
                   ),
                   ListTile(
@@ -1170,6 +1251,7 @@ class _HomeScreenState extends State<HomeScreen> {
               if (anuncio.condicao.isNotEmpty) Text('Condição: ${anuncio.condicao}'),
               Text('Tipo de oferta: ${anuncio.tipo}'),
               Text('Local: ${anuncio.local}'),
+              Text('Status: ${rotuloStatus(anuncio.status)}'),
               const SizedBox(height: 16),
               Text(
                 anuncio.preco,
@@ -1185,6 +1267,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 height: 52,
                 child: ElevatedButton.icon(
                   onPressed: anuncio.vendedorId.isEmpty ||
+                          anuncio.status == 'concluido' ||
                           anuncio.vendedorId == FirebaseAuth.instance.currentUser?.uid
                       ? null
                       : () async {
@@ -1220,9 +1303,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: Text(
-                    anuncio.vendedorId == FirebaseAuth.instance.currentUser?.uid
-                        ? 'Este é o seu anúncio'
-                        : 'Tenho interesse',
+                    anuncio.status == 'concluido'
+                        ? 'Anúncio concluído'
+                        : anuncio.vendedorId ==
+                                FirebaseAuth.instance.currentUser?.uid
+                            ? 'Este é o seu anúncio'
+                            : 'Tenho interesse',
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF673AB7),
@@ -1297,7 +1383,45 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _filtrosCategorias() {
-    return SizedBox(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            ChoiceChip(
+              label: const Text('Todos os campi'),
+              selected: !somenteMeuCampus,
+              selectedColor: const Color(0xFF673AB7),
+              labelStyle: TextStyle(
+                color: !somenteMeuCampus
+                    ? Colors.white
+                    : const Color(0xFF555555),
+              ),
+              onSelected: (_) =>
+                  setState(() => somenteMeuCampus = false),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(
+                campusPerfil == null
+                    ? 'Meu campus'
+                    : 'Meu campus: $campusPerfil',
+              ),
+              selected: somenteMeuCampus,
+              selectedColor: const Color(0xFF673AB7),
+              labelStyle: TextStyle(
+                color: somenteMeuCampus
+                    ? Colors.white
+                    : const Color(0xFF555555),
+              ),
+              onSelected: campusPerfil == null
+                  ? null
+                  : (_) => setState(() => somenteMeuCampus = true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
       height: 42,
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -1325,7 +1449,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           );
         }).toList(),
-      ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1356,7 +1482,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        anuncio.local,
+                        anuncio.status == 'reservado'
+                            ? '${anuncio.local} • Reservado'
+                            : anuncio.local,
                         style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
                       ),
                       const SizedBox(height: 6),
@@ -1705,6 +1833,8 @@ class Anuncio {
   final String tipo;
   final String preco;
   final String local;
+  final String campus;
+  final String status;
   final IconData icone;
   final Color cor;
   final String imagemUrl;
@@ -1722,6 +1852,8 @@ class Anuncio {
     required this.tipo,
     required this.preco,
     required this.local,
+    this.campus = '',
+    this.status = 'disponivel',
     required this.icone,
     required this.cor,
     this.imagemUrl = '',

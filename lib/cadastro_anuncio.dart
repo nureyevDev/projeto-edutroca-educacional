@@ -119,6 +119,19 @@ Future<void> publicarAnuncio() async {
   setState(() => publicando = true);
 
   try {
+    final perfil = await FirebaseFirestore.instance
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .get();
+    final dadosPerfil = perfil.data();
+    var campus = (dadosPerfil?['campus'] ?? '').toString().trim();
+    if (campus.isEmpty) {
+      final endereco = (dadosPerfil?['endereco'] ?? '').toString().trim();
+      if (endereco.startsWith('Campus ')) {
+        campus = endereco.substring('Campus '.length);
+      }
+    }
+
     final anuncio = {
       'titulo': nomeController.text.trim(),
       'descricao': descricaoController.text.trim(),
@@ -128,7 +141,9 @@ Future<void> publicarAnuncio() async {
       'preco': tipoAnuncio == 'Venda'
           ? 'R\$ ${precoController.text.trim()}'
           : tipoAnuncio,
-      'local': 'Meu campus',
+      'local': campus.isEmpty ? 'Meu campus' : 'Campus $campus',
+      'campus': campus,
+      'status': 'disponivel',
       if (fotoBase64 != null) 'fotoBase64': fotoBase64,
       'vendedorId': usuarioAtual.uid,
       'vendedorEmail': usuarioAtual.email,

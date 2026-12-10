@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'campi.dart';
+
 class CadastroUsuarioScreen extends StatefulWidget {
   const CadastroUsuarioScreen({super.key});
 
@@ -12,7 +14,7 @@ class CadastroUsuarioScreen extends StatefulWidget {
 class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
   final nomeController = TextEditingController();
   final sobrenomeController = TextEditingController();
-  final enderecoController = TextEditingController();
+  String? campusSelecionado;
   final emailController = TextEditingController();
   final senhaController = TextEditingController();
   final confirmarSenhaController = TextEditingController();
@@ -25,7 +27,6 @@ class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
   void dispose() {
     nomeController.dispose();
     sobrenomeController.dispose();
-    enderecoController.dispose();
     emailController.dispose();
     senhaController.dispose();
     confirmarSenhaController.dispose();
@@ -35,12 +36,12 @@ class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
   Future<void> cadastrar() async {
     final nome = nomeController.text.trim();
     final sobrenome = sobrenomeController.text.trim();
-    final endereco = enderecoController.text.trim();
+    final campus = campusSelecionado ?? '';
     final email = emailController.text.trim();
     final senha = senhaController.text;
     final confirmacao = confirmarSenhaController.text;
 
-    if ([nome, sobrenome, endereco, email, senha, confirmacao]
+    if ([nome, sobrenome, campus, email, senha, confirmacao]
         .any((valor) => valor.isEmpty)) {
       mostrarMensagem('Preencha todos os campos.', erro: true);
       return;
@@ -70,7 +71,8 @@ class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
         'nome': nome,
         'sobrenome': sobrenome,
         'nomeCompleto': nomeCompleto,
-        'endereco': endereco,
+        'endereco': 'Campus $campus',
+        'campus': campus,
         'email': email,
         'criadoEm': FieldValue.serverTimestamp(),
         'atualizadoEm': FieldValue.serverTimestamp(),
@@ -166,7 +168,23 @@ class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
                   const SizedBox(height: 14),
                   TextField(controller: sobrenomeController, decoration: decoracao('Sobrenome', Icons.person_outline)),
                   const SizedBox(height: 14),
-                  TextField(controller: enderecoController, decoration: decoracao('Endereço', Icons.location_on_outlined)),
+                  DropdownButtonFormField<String>(
+                    initialValue: campusSelecionado,
+                    isExpanded: true,
+                    menuMaxHeight: 320,
+                    hint: const Text('Selecione seu campus'),
+                    decoration: decoracao('Campus', Icons.school_outlined),
+                    items: listaCampi
+                        .map((campus) => DropdownMenuItem<String>(
+                              value: campus,
+                              child: Text(campus),
+                            ))
+                        .toList(),
+                    onChanged: carregando
+                        ? null
+                        : (valor) =>
+                            setState(() => campusSelecionado = valor),
+                  ),
                   const SizedBox(height: 14),
                   TextField(controller: emailController, keyboardType: TextInputType.emailAddress, decoration: decoracao('E-mail', Icons.email_outlined)),
                   const SizedBox(height: 14),
