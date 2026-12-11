@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -183,6 +184,56 @@ class _ConversaScreenState extends State<ConversaScreen> {
       }
     } finally {
       if (mounted) setState(() => enviando = false);
+    }
+  }
+
+  Future<void> _copiarMensagem(String texto) async {
+    if (texto.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: texto));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Mensagem copiada.')),
+    );
+  }
+
+  Future<void> _opcoesMensagem({
+    required String mensagemId,
+    required String texto,
+    required bool minha,
+  }) async {
+    final opcao = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.copy),
+                title: const Text('Copiar mensagem'),
+                onTap: () => Navigator.pop(sheetContext, 'copiar'),
+              ),
+              if (minha)
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.red,
+                  ),
+                  title: const Text(
+                    'Excluir mensagem',
+                    style: TextStyle(color: Colors.red),
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, 'excluir'),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (opcao == 'copiar') {
+      await _copiarMensagem(texto);
+    } else if (opcao == 'excluir') {
+      await _confirmarExclusaoMensagem(mensagemId);
     }
   }
 
@@ -395,13 +446,20 @@ class _ConversaScreenState extends State<ConversaScreen> {
                     final texto = (dados['texto'] ?? '').toString();
 
                     return GestureDetector(
-                      // Toque prolongado exclui a mensagem, mas só as
-                      // enviadas pelo próprio usuário.
-                      onLongPress: minha
-                          ? () => _confirmarExclusaoMensagem(
-                                documentos[indice].id,
-                              )
-                          : null,
+                      // Toque prolongado abre as opções: copiar (qualquer
+                      // mensagem de texto) e excluir (só as enviadas por
+                      // você). Foto só exclui, não copia.
+                      onLongPress: dados['tipo'] == 'foto'
+                          ? (minha
+                              ? () => _confirmarExclusaoMensagem(
+                                    documentos[indice].id,
+                                  )
+                              : null)
+                          : () => _opcoesMensagem(
+                                mensagemId: documentos[indice].id,
+                                texto: texto,
+                                minha: minha,
+                              ),
                       child: Align(
                         alignment:
                             minha ? Alignment.centerRight : Alignment.centerLeft,
