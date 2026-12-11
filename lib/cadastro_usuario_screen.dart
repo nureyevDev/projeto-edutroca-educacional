@@ -78,6 +78,14 @@ class _CadastroUsuarioScreenState extends State<CadastroUsuarioScreen> {
         'atualizadoEm': FieldValue.serverTimestamp(),
       });
 
+      // Perfil público: só nome, foto e campus. E-mail e endereço
+      // ficam apenas no documento privado acima.
+      await FirebaseFirestore.instance.collection('perfis').doc(usuario.uid).set({
+        'nomeCompleto': nomeCompleto,
+        'campus': campus,
+        'criadoEm': FieldValue.serverTimestamp(),
+      });
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

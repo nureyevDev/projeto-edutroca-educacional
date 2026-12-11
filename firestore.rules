@@ -1,0 +1,386 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /*
+     * =====================================================
+     * ANÚNCIOS
+     * =====================================================
+     */
+
+    match /anuncios/{anuncioId} {
+
+      // Somente usuários autenticados podem visualizar anúncios.
+      allow read: if request.auth != null;
+
+      // O usuário pode criar um anúncio somente se
+      // o vendedorId for o UID dele.
+      allow create: if request.auth != null
+        && request.resource.data.vendedorId == request.auth.uid
+        && fotoValida()
+        && statusValido();
+
+      // Somente o proprietário pode editar o anúncio.
+      // O vendedorId não pode ser alterado.
+      allow update: if request.auth != null
+        && resource.data.vendedorId == request.auth.uid
+        && request.resource.data.vendedorId
+             == resource.data.vendedorId
+        && fotoValida()
+        && statusValido();
+
+      // A foto é opcional e fica em base64 no próprio anúncio.
+      // O limite mantém o documento abaixo de 1 MiB.
+      function statusValido() {
+        return !('status' in request.resource.data)
+          || request.resource.data.status in
+            ['disponivel', 'reservado', 'concluido'];
+      }
+
+      function fotoValida() {
+        return (!('fotoBase64' in request.resource.data)
+          || (request.resource.data.fotoBase64 is string
+            && request.resource.data.fotoBase64.size() <= 850000))
+          && (!('fotosBase64' in request.resource.data)
+            || (request.resource.data.fotosBase64 is list
+              && request.resource.data.fotosBase64.size() <= 3
+              && request.resource.data.fotosBase64
+                   .join('')
+                   .size() <= 1050000));
+      }
+
+      // Somente o proprietário pode excluir o anúncio.
+      allow delete: if request.auth != null
+        && resource.data.vendedorId == request.auth.uid;
+    }
+
+
+    /*
+     * =====================================================
+     * PERFIS DOS USUÁRIOS
+     * =====================================================
+     */
+
+    match /usuarios/{usuarioId} {
+
+      // Documento privado: e-mail e endereço só podem ser lidos
+      // pelo próprio usuário. Nome e foto públicos ficam em
+      // perfis/{usuarioId}, com regra própria abaixo.
+      allow get, list: if request.auth != null
+        && request.auth.uid == usuarioId;
+
+      // Cada usuário só pode criar ou atualizar
+      // o próprio perfil.
+      allow create, update: if request.auth != null
+        && request.auth.uid == usuarioId
+        && fotoPerfilValida();
+
+      // A foto de perfil é opcional, em base64, com até
+      // 1 MB de texto, para caber no documento do usuário.
+      function fotoPerfilValida() {
+        return !('fotoPerfilBase64' in request.resource.data)
+          || (request.resource.data.fotoPerfilBase64 is string
+            && request.resource.data.fotoPerfilBase64.size() <= 1000000);
+      }
+
+      // Cada usuário só pode excluir o próprio perfil.
+      allow delete: if request.auth != null
+        && request.auth.uid == usuarioId;
+
+
+      /*
+       * ===================================================
+       * NOTIFICAÇÕES DENTRO DO APP
+       * ===================================================
+       */
+
+      match /notificacoes/{notificacaoId} {
+
+        // Só o dono lê e apaga as próprias notificações.
+        allow read, delete: if request.auth != null
+          && request.auth.uid == usuarioId;
+
+        // Quem envia é outro usuário autenticado (mensagem ou
+        // favorito); o dono só pode marcar como lida.
+        allow create: if request.auth != null
+          && request.resource.data.remetenteId == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+               'remetenteId', 'tipo', 'titulo', 'texto',
+               'referenciaId', 'lida', 'criadoEm'
+             ])
+          && request.resource.data.tipo in ['mensagem', 'favorito']
+          && request.resource.data.lida == false
+          && request.resource.data.criadoEm == request.time;
+
+        allow update: if request.auth != null
+          && request.auth.uid == usuarioId
+          && request.resource.data.diff(resource.data)
+               .affectedKeys()
+               .hasOnly(['lida']);
+      }
+
+
+      /*
+       * ===================================================
+       * FAVORITOS DO USUÁRIO
+       * ===================================================
+       */
+
+      match /bloqueados/{bloqueadoId} {
+
+        // Cada usuário só pode ler, criar e excluir
+        // a própria lista de bloqueios.
+        allow read, delete: if request.auth != null
+          && request.auth.uid == usuarioId;
+
+        allow create: if request.auth != null
+          && request.auth.uid == usuarioId
+          && request.resource.data.keys().hasOnly([
+               'bloqueadoUid', 'criadoEm'
+             ])
+          && request.resource.data.bloqueadoUid == bloqueadoId
+          && request.resource.data.bloqueadoUid != request.auth.uid
+          && request.resource.data.criadoEm == request.time;
+
+        allow update: if false;
+      }
+
+      match /favoritos/{favoritoId} {
+
+        // Cada usuário só pode ler os próprios favoritos.
+        allow read: if request.auth != null
+          && request.auth.uid == usuarioId;
+
+        // Cada usuário só pode criar ou alterar
+        // favoritos dentro do próprio perfil.
+        allow create, update: if request.auth != null
+          && request.auth.uid == usuarioId;
+
+        // Cada usuário só pode excluir os próprios favoritos.
+        allow delete: if request.auth != null
+          && request.auth.uid == usuarioId;
+      }
+    }
+
+
+    match /perfis/{usuarioId} {
+
+      // Perfil público: nome, foto e campus. Qualquer usuário
+      // autenticado pode ler (nome/foto nas conversas e no
+      // perfil do vendedor). E-mail e endereço não estão aqui.
+      allow get: if request.auth != null;
+      allow list: if false;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == usuarioId
+        && request.resource.data.keys().hasOnly([
+             'nomeCompleto', 'campus', 'fotoPerfilBase64',
+             'criadoEm', 'atualizadoEm'
+           ])
+        && (!('fotoPerfilBase64' in request.resource.data)
+          || (request.resource.data.fotoPerfilBase64 is string
+            && request.resource.data.fotoPerfilBase64.size() <= 1000000));
+
+      allow delete: if request.auth != null
+        && request.auth.uid == usuarioId;
+    }
+
+
+    match /avaliacoes/{avaliacaoId} {
+
+      // Qualquer usuário autenticado vê a nota média do vendedor.
+      allow read: if request.auth != null;
+
+      // Uma avaliação por avaliador em cada anúncio (o app usa o
+      // id anuncioId_avaliadorId). Nota de 1 a 5 estrelas.
+      allow create: if request.auth != null
+        && request.resource.data.avaliadorId == request.auth.uid
+        && request.resource.data.vendedorId != request.auth.uid
+        && request.resource.data.keys().hasOnly([
+             'anuncioId', 'vendedorId', 'avaliadorId',
+             'nota', 'comentario', 'criadoEm'
+           ])
+        && request.resource.data.nota is int
+        && request.resource.data.nota >= 1
+        && request.resource.data.nota <= 5
+        && request.resource.data.criadoEm == request.time;
+
+      // Só o avaliador pode corrigir ou apagar a própria avaliação.
+      allow update, delete: if request.auth != null
+        && resource.data.avaliadorId == request.auth.uid;
+    }
+
+
+    match /denuncias/{denunciaId} {
+
+      // Denúncias são enviadas para análise no Console.
+      // Ninguém lê, altera ou exclui pelo app.
+      allow read, update, delete: if false;
+
+      allow create: if request.auth != null
+        && request.resource.data.denuncianteId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+             'tipo', 'alvoId', 'denunciadoId', 'anuncioId',
+             'denuncianteId', 'motivo', 'detalhes', 'status',
+             'criadoEm'
+           ])
+        && request.resource.data.tipo in
+             ['anuncio', 'usuario', 'conversa']
+        && request.resource.data.motivo in [
+             'Conteúdo impróprio',
+             'Golpe ou fraude',
+             'Assédio ou comportamento ofensivo',
+             'Anúncio falso ou enganoso',
+             'Outro'
+           ]
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.criadoEm == request.time;
+    }
+
+    /*
+     * =====================================================
+     * CONVERSAS
+     * =====================================================
+     */
+
+    match /conversas/{conversaId} {
+
+      // Permite verificar se a conversa já existe antes de criar
+      // uma nova. Se ela existir, somente participantes podem lê-la.
+      allow get: if request.auth != null
+        && (
+          !exists(
+            /databases/$(database)/documents/conversas/$(conversaId)
+          )
+          || request.auth.uid in resource.data.participantes
+        );
+
+      // Permite listar somente conversas em que
+      // o usuário autenticado está presente.
+      allow list: if request.auth != null
+        && request.auth.uid in resource.data.participantes;
+
+      // Permite criar uma conversa somente quando:
+      // - Quem cria é o comprador;
+      // - Existem exatamente dois participantes;
+      // - O comprador está entre os participantes;
+      // - O vendedor está entre os participantes;
+      // - Comprador e vendedor são pessoas diferentes.
+      allow create: if request.auth != null
+        && request.resource.data.compradorId == request.auth.uid
+        && request.resource.data.participantes.size() == 2
+        && request.auth.uid
+             in request.resource.data.participantes
+        && request.resource.data.compradorId
+             in request.resource.data.participantes
+        && request.resource.data.vendedorId
+             in request.resource.data.participantes
+        && request.resource.data.compradorId
+             != request.resource.data.vendedorId;
+
+      // Participantes só podem atualizar a última mensagem,
+      // suas datas e o contador de mensagens não lidas.
+      // Comprador, vendedor, participantes, anúncio e nomes
+      // não podem ser alterados.
+      allow update: if request.auth != null
+        && request.auth.uid in resource.data.participantes
+        && request.resource.data.participantes
+             == resource.data.participantes
+        && request.resource.data.compradorId
+             == resource.data.compradorId
+        && request.resource.data.vendedorId
+             == resource.data.vendedorId
+        && request.resource.data.diff(resource.data)
+             .affectedKeys()
+             .hasOnly([
+               'ultimaMensagem',
+               'ultimaMensagemEm',
+               'atualizadoEm',
+               'naoLidasPor',
+               'ocultadaEmPor'
+             ]);
+
+      // Somente participantes podem excluir
+      // uma conversa inteira.
+      allow delete: if request.auth != null
+        && request.auth.uid in resource.data.participantes;
+
+
+      /*
+       * ===================================================
+       * MENSAGENS DA CONVERSA
+       * ===================================================
+       */
+
+      match /mensagens/{mensagemId} {
+
+        // Somente participantes podem visualizar
+        // as mensagens da conversa.
+        allow read: if request.auth != null
+          && request.auth.uid in get(
+            /databases/$(database)/documents/conversas/$(conversaId)
+          ).data.participantes;
+
+        // O remetente precisa ser o usuário autenticado e
+        // participar da conversa. A mensagem só pode conter
+        // remetente, texto e data de envio do servidor.
+        allow create: if request.auth != null
+          && request.resource.data.remetenteId
+               == request.auth.uid
+          && request.auth.uid in get(
+            /databases/$(database)/documents/conversas/$(conversaId)
+          ).data.participantes
+          && request.resource.data.keys().hasOnly([
+               'remetenteId',
+               'texto',
+               'enviadaEm',
+               'tipo',
+               'fotoBase64'
+             ])
+          && request.resource.data.texto is string
+          && request.resource.data.texto.size() > 0
+          && request.resource.data.texto.size() <= 10000
+          && request.resource.data.enviadaEm == request.time
+          && (!('tipo' in request.resource.data)
+            || request.resource.data.tipo in ['texto', 'foto'])
+          && (!('fotoBase64' in request.resource.data)
+            || (request.resource.data.fotoBase64 is string
+              && request.resource.data.fotoBase64.size() <= 850000));
+
+        // Mensagens não podem ser editadas.
+        allow update: if false;
+
+        // Somente o autor pode excluir a própria mensagem.
+        // Exceção: ao excluir a conversa inteira, o batch apaga
+        // também as mensagens da outra pessoa junto com o documento
+        // da conversa; nesse caso a conversa não existe mais após
+        // o batch (existsAfter == false).
+        allow delete: if request.auth != null
+          && request.auth.uid in get(
+            /databases/$(database)/documents/conversas/$(conversaId)
+          ).data.participantes
+          && (
+            resource.data.remetenteId == request.auth.uid
+            || !existsAfter(
+              /databases/$(database)/documents/conversas/$(conversaId)
+            )
+          );
+      }
+    }
+
+
+    /*
+     * =====================================================
+     * BLOQUEIO PADRÃO
+     * =====================================================
+     *
+     * Qualquer coleção ou documento que não tenha
+     * uma regra definida acima ficará bloqueado.
+     */
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

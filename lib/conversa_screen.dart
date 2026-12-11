@@ -2,10 +2,16 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'avatar_usuario.dart';
 import 'chat_service.dart';
+import 'foto_ampliada.dart';
 import 'denuncia_dialog.dart';
 
 class ConversaScreen extends StatefulWidget {
@@ -143,6 +149,43 @@ class _ConversaScreenState extends State<ConversaScreen> {
     }
   }
 
+  Future<void> enviarFoto() async {
+    if (enviando) return;
+    final foto = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 70,
+    );
+    if (foto == null) return;
+    final bytes = await foto.readAsBytes();
+    if (bytes.length > 600 * 1024) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Essa foto ficou muito grande. Tente outra imagem.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    setState(() => enviando = true);
+    try {
+      await chatService.enviarFoto(
+        conversaId: widget.conversaId,
+        fotoBase64: base64Encode(bytes),
+      );
+    } catch (erro) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível enviar a foto: $erro')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => enviando = false);
+    }
+  }
+
   Future<void> _confirmarExclusaoMensagem(String mensagemId) async {
     if (excluindoMensagem) return;
 
@@ -191,6 +234,42 @@ class _ConversaScreenState extends State<ConversaScreen> {
     } finally {
       if (mounted) setState(() => excluindoMensagem = false);
     }
+  }
+
+  Widget _conteudoMensagem(
+    Map<String, dynamic> dados,
+    bool minha,
+    String texto,
+  ) {
+    if (dados['tipo'] == 'foto') {
+      final fotoBase64 = (dados['fotoBase64'] ?? '').toString();
+      if (fotoBase64.isEmpty) return const Text('Foto');
+      Uint8List? bytes;
+      try {
+        bytes = base64Decode(fotoBase64);
+      } on FormatException {
+        bytes = null;
+      }
+      if (bytes == null) return const Text('Foto');
+      return GestureDetector(
+        onTap: () => mostrarFotoAmpliada(context, bytes!),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(
+            bytes,
+            width: 220,
+            fit: BoxFit.cover,
+          ),
+        ),
+      );
+    }
+    return Text(
+      texto,
+      style: TextStyle(
+        color: minha ? Colors.white : const Color(0xFF333333),
+        fontSize: 15,
+      ),
+    );
   }
 
   @override
@@ -338,14 +417,7 @@ class _ConversaScreenState extends State<ConversaScreen> {
                                 minha ? const Color(0xFF673AB7) : Colors.white,
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          child: Text(
-                            texto,
-                            style: TextStyle(
-                              color:
-                                  minha ? Colors.white : const Color(0xFF333333),
-                              fontSize: 15,
-                            ),
-                          ),
+                          child: _conteudoMensagem(dados, minha, texto),
                         ),
                       ),
                     );
@@ -360,6 +432,14 @@ class _ConversaScreenState extends State<ConversaScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: 'Enviar foto',
+                    icon: const Icon(
+                      Icons.photo_outlined,
+                      color: Color(0xFF673AB7),
+                    ),
+                    onPressed: enviando ? null : enviarFoto,
+                  ),
                   Expanded(
                     child: TextField(
                       controller: mensagemController,

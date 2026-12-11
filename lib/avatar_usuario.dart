@@ -41,10 +41,12 @@ class _AvatarUsuarioState extends State<AvatarUsuario> {
   }
 
   void _atualizarStream() {
+    // Foto pública fica em perfis/{uid}; o documento antigo em
+    // usuarios/{uid} é o fallback para quem ainda não migrou.
     _perfilStream = widget.uid.isEmpty
         ? null
         : FirebaseFirestore.instance
-            .collection('usuarios')
+            .collection('perfis')
             .doc(widget.uid)
             .snapshots();
   }

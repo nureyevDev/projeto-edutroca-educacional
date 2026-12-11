@@ -21,13 +21,20 @@ class ChatService {
   }
 
   Future<String> nomeDoUsuario(String uid, {String fallback = 'Usuário'}) async {
-    final documento = await firestore.collection('usuarios').doc(uid).get();
-    final dados = documento.data();
-    final nome = (dados?['nomeCompleto'] ?? '').toString().trim();
+    var documento = await firestore.collection('perfis').doc(uid).get();
+    var dados = documento.data();
+    if (dados == null || (dados['nomeCompleto'] ?? '').toString().trim().isEmpty) {
+      try {
+        documento = await firestore.collection('usuarios').doc(uid).get();
+        dados = documento.data();
+      } catch (_) {}
+    }
+    if (dados == null) return fallback;
+    final nome = (dados['nomeCompleto'] ?? '').toString().trim();
     if (nome.isNotEmpty) return nome;
-    final nomeSeparado = '${dados?['nome'] ?? ''} ${dados?['sobrenome'] ?? ''}'.trim();
+    final nomeSeparado = '${dados['nome'] ?? ''} ${dados['sobrenome'] ?? ''}'.trim();
     if (nomeSeparado.isNotEmpty) return nomeSeparado;
-    final email = (dados?['email'] ?? '').toString().trim();
+    final email = (dados['email'] ?? '').toString().trim();
     if (email.isNotEmpty) return email;
     return fallback;
   }
@@ -182,6 +189,114 @@ class ChatService {
     return conversaId;
   }
 
+  Future<void> criarNotificacao({
+    required String destinatarioId,
+    required String tipo,
+    required String titulo,
+    required String texto,
+    String referenciaId = '',
+  }) async {
+    if (destinatarioId.isEmpty || destinatarioId == usuarioAtual.uid) {
+      return;
+    }
+    try {
+      await firestore
+          .collection('usuarios')
+          .doc(destinatarioId)
+          .collection('notificacoes')
+          .add({
+        'remetenteId': usuarioAtual.uid,
+        'tipo': tipo,
+        'titulo': titulo,
+        'texto': texto,
+        'referenciaId': referenciaId,
+        'lida': false,
+        'criadoEm': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> minhasNotificacoes() {
+    return firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('notificacoes')
+        .orderBy('criadoEm', descending: true)
+        .limit(50)
+        .snapshots();
+  }
+
+  Stream<int> totalNotificacoesNaoLidas() {
+    return minhasNotificacoes().map((snapshot) {
+      return snapshot.docs
+          .where((doc) => doc.data()['lida'] != true)
+          .length;
+    });
+  }
+
+  Future<void> marcarNotificacaoComoLida(String notificacaoId) async {
+    await firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('notificacoes')
+        .doc(notificacaoId)
+        .update({'lida': true});
+  }
+
+  Future<void> marcarTodasNotificacoesComoLidas() async {
+    final snapshot = await firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('notificacoes')
+        .where('lida', isEqualTo: false)
+        .get();
+    final lote = firestore.batch();
+    for (final doc in snapshot.docs) {
+      lote.update(doc.reference, {'lida': true});
+    }
+    await lote.commit();
+  }
+
+  // Avaliação do vendedor: uma por avaliador em cada anúncio.
+  Future<void> avaliarVendedor({
+    required String anuncioId,
+    required String vendedorId,
+    required int nota,
+    String comentario = '',
+  }) async {
+    final avaliadorId = usuarioAtual.uid;
+    if (vendedorId.isEmpty || vendedorId == avaliadorId) {
+      throw Exception('Você não pode avaliar a si mesmo.');
+    }
+    if (nota < 1 || nota > 5) {
+      throw Exception('A nota precisa ser de 1 a 5 estrelas.');
+    }
+    await firestore.collection('avaliacoes').doc('${anuncioId}_$avaliadorId').set({
+      'anuncioId': anuncioId,
+      'vendedorId': vendedorId,
+      'avaliadorId': avaliadorId,
+      'nota': nota,
+      'comentario': comentario,
+      'criadoEm': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<Map<String, dynamic>> avaliacaoDoVendedor(String vendedorId) async {
+    final snapshot = await firestore
+        .collection('avaliacoes')
+        .where('vendedorId', isEqualTo: vendedorId)
+        .get();
+    if (snapshot.docs.isEmpty) return {'media': 0.0, 'total': 0};
+    var soma = 0;
+    for (final doc in snapshot.docs) {
+      soma += (doc.data()['nota'] as num?)?.toInt() ?? 0;
+    }
+    return {
+      'media': soma / snapshot.docs.length,
+      'total': snapshot.docs.length,
+    };
+  }
+
   Stream<QuerySnapshot<Map<String, dynamic>>> minhasConversas() {
     return firestore
         .collection('conversas')
@@ -279,6 +394,70 @@ class ChatService {
       if (destinatarioId.isNotEmpty) 'naoLidasPor.$destinatarioId': FieldValue.increment(1),
     });
     await lote.commit();
+
+    if (destinatarioId.isNotEmpty) {
+      await criarNotificacao(
+        destinatarioId: destinatarioId,
+        tipo: 'mensagem',
+        titulo: 'Nova mensagem',
+        texto: '$nomeUsuarioAtual: $mensagem',
+        referenciaId: conversaId,
+      );
+    }
+  }
+
+  // Foto no chat: a mensagem guarda a foto em base64 e o texto
+  // fica com 'Foto' para o resumo da conversa.
+  Future<void> enviarFoto({
+    required String conversaId,
+    required String fotoBase64,
+  }) async {
+    final usuarioId = usuarioAtual.uid;
+    final conversa = firestore.collection('conversas').doc(conversaId);
+    final documentoConversa = await conversa.get();
+    if (!documentoConversa.exists) {
+      throw Exception('Conversa não encontrada.');
+    }
+    final dados = documentoConversa.data()!;
+    final participantes = List<String>.from(dados['participantes'] ?? []);
+    if (!participantes.contains(usuarioId)) {
+      throw Exception('Você não participa desta conversa.');
+    }
+    final destinatarioId = participantes.firstWhere(
+      (id) => id != usuarioId,
+      orElse: () => '',
+    );
+    if (destinatarioId.isNotEmpty &&
+        await usuarioBloqueado(destinatarioId)) {
+      throw Exception('Você bloqueou este usuário.');
+    }
+
+    final novaMensagem = conversa.collection('mensagens').doc();
+    final lote = firestore.batch();
+    lote.set(novaMensagem, {
+      'remetenteId': usuarioId,
+      'texto': 'Foto',
+      'tipo': 'foto',
+      'fotoBase64': fotoBase64,
+      'enviadaEm': FieldValue.serverTimestamp(),
+    });
+    lote.update(conversa, {
+      'ultimaMensagem': 'Foto',
+      'ultimaMensagemEm': FieldValue.serverTimestamp(),
+      'atualizadoEm': FieldValue.serverTimestamp(),
+      if (destinatarioId.isNotEmpty) 'naoLidasPor.$destinatarioId': FieldValue.increment(1),
+    });
+    await lote.commit();
+
+    if (destinatarioId.isNotEmpty) {
+      await criarNotificacao(
+        destinatarioId: destinatarioId,
+        tipo: 'mensagem',
+        titulo: 'Nova mensagem',
+        texto: '$nomeUsuarioAtual enviou uma foto.',
+        referenciaId: conversaId,
+      );
+    }
   }
 
   Future<void> excluirMensagem({

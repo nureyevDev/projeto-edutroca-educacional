@@ -7,12 +7,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'avatar_usuario.dart';
 import 'cadastro_anuncio.dart';
 import 'campi.dart';
 import 'chat_service.dart';
 import 'conversa_screen.dart';
 import 'denuncia_dialog.dart';
 import 'foto_ampliada.dart';
+import 'notificacoes_screen.dart';
+import 'perfil_vendedor_screen.dart';
+import 'package:share_plus/share_plus.dart';
 import 'mensagens_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -35,6 +39,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool notificacoesAtivas = true;
   bool somenteMeuCampus = false;
   String? campusPerfil;
+  String tipoFiltro = 'Todos';
+  String ordenacao = 'recentes';
+  late final Stream<int> _notificacoesNaoLidasStream =
+      ChatService().totalNotificacoesNaoLidas();
   bool carregandoAnuncios = true;
   String? erroAnuncios;
 
@@ -118,6 +126,35 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
       if (mounted) setState(() {});
+      _garantirPerfilPublico();
+    } catch (_) {}
+  }
+
+  // Cria o perfil público (perfis/{uid}) para quem já tinha conta
+  // antes da separação público/privado, sem expor e-mail/endereço.
+  Future<void> _garantirPerfilPublico() async {
+    final usuario = FirebaseAuth.instance.currentUser;
+    if (usuario == null) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection('perfis')
+          .doc(usuario.uid);
+      final doc = await ref.get();
+      if (doc.exists) return;
+      final privado = await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(usuario.uid)
+          .get();
+      final dados = privado.data();
+      if (dados == null) return;
+      await ref.set({
+        'nomeCompleto':
+            (dados['nomeCompleto'] ?? nomeUsuario).toString(),
+        'campus': (dados['campus'] ?? '').toString(),
+        if ((dados['fotoPerfilBase64'] ?? '').toString().isNotEmpty)
+          'fotoPerfilBase64': dados['fotoPerfilBase64'],
+        'criadoEm': FieldValue.serverTimestamp(),
+      });
     } catch (_) {}
   }
 
@@ -151,13 +188,23 @@ class _HomeScreenState extends State<HomeScreen> {
         .doc(anuncio.id);
 
     try {
-      if (favoritos.contains(anuncio.id)) {
+      final jaFavoritado = favoritos.contains(anuncio.id);
+      if (jaFavoritado) {
         await referencia.delete();
       } else {
         await referencia.set({
           'anuncioId': anuncio.id,
           'salvoEm': FieldValue.serverTimestamp(),
         });
+        if (anuncio.vendedorId.isNotEmpty) {
+          await ChatService().criarNotificacao(
+            destinatarioId: anuncio.vendedorId,
+            tipo: 'favorito',
+            titulo: 'Novo favorito',
+            texto: 'Alguém favoritou seu anúncio "${anuncio.titulo}".',
+            referenciaId: anuncio.id,
+          );
+        }
       }
     } catch (erro) {
       if (!mounted) return;
@@ -259,6 +306,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final criadoEm = dados['criadoEm'];
 
     Uint8List? fotoBytes;
+    final List<Uint8List> fotosBytes = [];
+    final List<String> fotosBase64Lista = [];
+    final fotosBase64 = dados['fotosBase64'];
+    if (fotosBase64 is List) {
+      for (final item in fotosBase64) {
+        try {
+          fotosBytes.add(base64Decode(item.toString()));
+          fotosBase64Lista.add(item.toString());
+        } on FormatException {
+          continue;
+        }
+      }
+    }
     final fotoBase64 = (dados['fotoBase64'] ?? '').toString();
     if (fotoBase64.isNotEmpty) {
       try {
@@ -266,6 +326,12 @@ class _HomeScreenState extends State<HomeScreen> {
       } on FormatException {
         fotoBytes = null;
       }
+    }
+    if (fotosBytes.isEmpty && fotoBytes != null) {
+      fotosBytes.add(fotoBytes);
+    }
+    if (fotosBase64Lista.isEmpty && fotoBase64.isNotEmpty) {
+      fotosBase64Lista.add(fotoBase64);
     }
 
     DateTime dataCriacao;
@@ -290,6 +356,8 @@ class _HomeScreenState extends State<HomeScreen> {
       cor: corDaCategoria(categoria),
       imagemUrl: (dados['imagemUrl'] ?? '').toString(),
       fotoBytes: fotoBytes,
+      fotosBytes: fotosBytes,
+      fotosBase64: fotosBase64Lista,
       vendedorId: (dados['vendedorId'] ?? '').toString(),
       vendedorEmail: (dados['vendedorEmail'] ?? '').toString(),
       criadoEm: dataCriacao,
@@ -304,10 +372,19 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  double _precoNumerico(Anuncio anuncio) {
+    final texto = anuncio.preco
+        .replaceAll('R\$', '')
+        .replaceAll('.', '')
+        .replaceAll(',', '.')
+        .trim();
+    return double.tryParse(texto) ?? 0;
+  }
+
   List<Anuncio> get anunciosFiltrados {
     final termo = pesquisa.trim().toLowerCase();
 
-    return anuncios.where((anuncio) {
+    final filtrados = anuncios.where((anuncio) {
       final correspondeCategoria = categoriaSelecionada == 'Todos' ||
           anuncio.categoria == categoriaSelecionada;
       final correspondePesquisa = termo.isEmpty ||
@@ -317,12 +394,21 @@ class _HomeScreenState extends State<HomeScreen> {
       final correspondeCampus = !somenteMeuCampus ||
           campusPerfil == null ||
           campusEfetivo(anuncio) == campusPerfil;
+      final correspondeTipo =
+          tipoFiltro == 'Todos' || anuncio.tipo == tipoFiltro;
       return anuncio.status != 'concluido' &&
           !usuariosBloqueados.contains(anuncio.vendedorId) &&
           correspondeCategoria &&
           correspondePesquisa &&
-          correspondeCampus;
+          correspondeCampus &&
+          correspondeTipo;
     }).toList();
+    if (ordenacao == 'menor_preco') {
+      filtrados.sort((a, b) => _precoNumerico(a).compareTo(_precoNumerico(b)));
+    } else if (ordenacao == 'maior_preco') {
+      filtrados.sort((a, b) => _precoNumerico(b).compareTo(_precoNumerico(a)));
+    }
+    return filtrados;
   }
 
   IconData iconeDaCategoria(String categoria) {
@@ -579,6 +665,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                     FieldValue.serverTimestamp(),
                               }, SetOptions(merge: true));
                               await usuario.updateDisplayName(nome);
+                              await FirebaseFirestore.instance
+                                  .collection('perfis')
+                                  .doc(usuario.uid)
+                                  .set({
+                                'nomeCompleto': nome,
+                                'campus': campusSelecionado,
+                                if (fotoAlterada)
+                                  'fotoPerfilBase64':
+                                      fotoSelecionadaBase64 ??
+                                          FieldValue.delete(),
+                                'atualizadoEm':
+                                    FieldValue.serverTimestamp(),
+                              }, SetOptions(merge: true));
                             }
 
                             if (!mounted) return;
@@ -768,8 +867,10 @@ class _HomeScreenState extends State<HomeScreen> {
     var condicaoSelecionada =
         anuncio.condicao.isEmpty ? 'Bom' : anuncio.condicao;
 
-    Uint8List? fotoBytesSelecionada = anuncio.fotoBytes;
-    String? fotoBase64Selecionada;
+    final List<Uint8List> fotosBytesSelecionadas =
+        List<Uint8List>.from(anuncio.fotosBytes);
+    final List<String?> fotosBase64Selecionadas =
+        List<String?>.from(anuncio.fotosBase64);
     var fotoAlterada = false;
     var salvando = false;
     var statusSelecionado = anuncio.status;
@@ -806,8 +907,8 @@ class _HomeScreenState extends State<HomeScreen> {
               }
 
               setDialogState(() {
-                fotoBytesSelecionada = bytes;
-                fotoBase64Selecionada = base64Encode(bytes);
+                fotosBytesSelecionadas.add(bytes);
+                fotosBase64Selecionadas.add(base64Encode(bytes));
                 fotoAlterada = true;
               });
             }
@@ -819,39 +920,89 @@ class _HomeScreenState extends State<HomeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkWell(
-                      onTap: salvando ? null : selecionarFoto,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        width: 320,
-                        height: 150,
-                        decoration: BoxDecoration(
-                          color: anuncio.cor,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: const Color(0xFFE0E0E0),
-                          ),
-                        ),
-                        child: fotoBytesSelecionada == null
-                            ? const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                    SizedBox(
+                      height: 120,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          ...fotosBytesSelecionadas
+                              .asMap()
+                              .entries
+                              .map((entrada) {
+                            final indice = entrada.key;
+                            final bytes = entrada.value;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Stack(
                                 children: [
-                                  Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                    size: 38,
-                                    color: Color(0xFF673AB7),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Image.memory(
+                                      bytes,
+                                      width: 120,
+                                      height: 120,
+                                      fit: BoxFit.cover,
+                                    ),
                                   ),
-                                  SizedBox(height: 8),
-                                  Text('Inserir foto do produto'),
+                                  Positioned(
+                                    top: 4,
+                                    right: 4,
+                                    child: GestureDetector(
+                                      onTap: salvando
+                                          ? null
+                                          : () {
+                                              setDialogState(() {
+                                                fotosBytesSelecionadas
+                                                    .removeAt(indice);
+                                                fotosBase64Selecionadas
+                                                    .removeAt(indice);
+                                                fotoAlterada = true;
+                                              });
+                                            },
+                                      child: const CircleAvatar(
+                                        radius: 12,
+                                        backgroundColor: Colors.black54,
+                                        child: Icon(
+                                          Icons.close,
+                                          size: 14,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ],
-                              )
-                            : ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: Image.memory(
-                                  fotoBytesSelecionada!,
-                                  fit: BoxFit.cover,
+                              ),
+                            );
+                          }),
+                          if (fotosBytesSelecionadas.length < 3)
+                            InkWell(
+                              onTap: salvando ? null : selecionarFoto,
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                width: 120,
+                                height: 120,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF5F5F5),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFE0E0E0),
+                                  ),
+                                ),
+                                child: const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.add_photo_alternate_outlined,
+                                      size: 32,
+                                      color: Color(0xFF673AB7),
+                                    ),
+                                    SizedBox(height: 6),
+                                    Text('Adicionar'),
+                                  ],
                                 ),
                               ),
+                            ),
+                        ],
                       ),
                     ),
                     Row(
@@ -860,19 +1011,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           onPressed: salvando ? null : selecionarFoto,
                           icon: const Icon(Icons.photo_library_outlined),
                           label: Text(
-                            fotoBytesSelecionada == null
+                            fotosBytesSelecionadas.isEmpty
                                 ? 'Inserir foto'
-                                : 'Trocar foto',
+                                : 'Adicionar foto',
                           ),
                         ),
-                        if (fotoBytesSelecionada != null)
+                        if (fotosBytesSelecionadas.isNotEmpty)
                           TextButton.icon(
                             onPressed: salvando
                                 ? null
                                 : () {
                                     setDialogState(() {
-                                      fotoBytesSelecionada = null;
-                                      fotoBase64Selecionada = null;
+                                      fotosBytesSelecionadas.clear();
+                                      fotosBase64Selecionadas.clear();
                                       fotoAlterada = true;
                                     });
                                   },
@@ -1053,8 +1204,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   : tipoSelecionado,
                               'status': statusSelecionado,
                               if (fotoAlterada)
-                                'fotoBase64': fotoBase64Selecionada ??
-                                    FieldValue.delete(),
+                                'fotoBase64': fotosBytesSelecionadas.isEmpty
+                                    ? FieldValue.delete()
+                                    : fotosBase64Selecionadas.first,
+                              if (fotoAlterada)
+                                'fotosBase64':
+                                    fotosBytesSelecionadas.isEmpty
+                                        ? FieldValue.delete()
+                                        : fotosBase64Selecionadas
+                                            .whereType<String>()
+                                            .toList(),
                               if (fotoAlterada)
                                 'imagemUrl': FieldValue.delete(),
                               'atualizadoEm':
@@ -1375,6 +1534,38 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   ListTile(
+                    leading: const Icon(
+                      Icons.description_outlined,
+                      color: Color(0xFF673AB7),
+                    ),
+                    title: const Text('Termos de uso e privacidade'),
+                    subtitle: const Text(
+                      'Como o EduTroca usa seus dados',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _abrirTermos();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.delete_forever,
+                      color: Colors.red,
+                    ),
+                    title: const Text(
+                      'Excluir minha conta',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                    subtitle: const Text(
+                      'Apaga seu perfil e seus anúncios',
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _confirmarExcluirConta();
+                    },
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.logout, color: Colors.red),
                     title: const Text('Sair da conta'),
                     onTap: () async {
@@ -1390,6 +1581,124 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+  }
+
+  void _abrirTermos() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Termos de uso e privacidade'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'EduTroca é um aplicativo para troca, venda e doação de '
+            'materiais acadêmicos entre estudantes.\n\n'
+            '• Você é responsável pelo que publica: anuncie apenas '
+            'materiais seus e com informações verdadeiras.\n\n'
+            '• Negocie com respeito. Golpes, assédio e conteúdo '
+            'impróprio podem levar à remoção do anúncio ou da conta.\n\n'
+            '• Seus dados: guardamos nome, campus, e-mail de login e '
+            'foto de perfil. O e-mail fica apenas no seu documento '
+            'privado e não é mostrado a outros usuários. Nome, foto e '
+            'campus aparecem no seu perfil público para os outros '
+            'usuários do app.\n\n'
+            '• Denúncias e bloqueios: você pode denunciar anúncios e '
+            'usuários e bloquear quem não quiser mais contato.\n\n'
+            '• Excluir a conta apaga seu perfil público e privado e '
+            'seus anúncios. Conversas das quais você participou podem '
+            'continuar visíveis para a outra pessoa.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmarExcluirConta() async {
+    final usuario = FirebaseAuth.instance.currentUser;
+    if (usuario == null) return;
+    final senhaController = TextEditingController();
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir minha conta?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Isso apaga seu perfil e seus anúncios. Não dá para '
+                'desfazer.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: senhaController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Confirme sua senha atual',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () =>
+                Navigator.pop(dialogContext, senhaController.text.isNotEmpty),
+            child: const Text('Excluir conta'),
+          ),
+        ],
+      ),
+    );
+    final senha = senhaController.text;
+    senhaController.dispose();
+    if (confirmar != true || senha.isEmpty || !mounted) return;
+
+    try {
+      final credencial = EmailAuthProvider.credential(
+        email: usuario.email ?? '',
+        password: senha,
+      );
+      await usuario.reauthenticateWithCredential(credencial);
+      final firestore = FirebaseFirestore.instance;
+      final uid = usuario.uid;
+
+      final anuncios = await firestore
+          .collection('anuncios')
+          .where('vendedorId', isEqualTo: uid)
+          .get();
+      final lote = firestore.batch();
+      for (final doc in anuncios.docs) {
+        lote.delete(doc.reference);
+      }
+      lote.delete(firestore.collection('perfis').doc(uid));
+      lote.delete(firestore.collection('usuarios').doc(uid));
+      await lote.commit();
+      await usuario.delete();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Conta excluída.')),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível excluir a conta: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> _confirmarBloqueioUsuario(
@@ -1422,19 +1731,151 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-    if (confirmar != true || !mounted) return;
+    if (confirmar != true || !context.mounted) return;
     try {
       await ChatService().bloquearUsuario(outroUid);
-      if (!mounted) return;
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Usuário bloqueado.')),
       );
     } catch (erro) {
-      if (!mounted) return;
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Não foi possível bloquear: $erro'),
           backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> abrirDetalhesPorId(String anuncioId) async {
+    final doc = await FirebaseFirestore.instance
+        .collection('anuncios')
+        .doc(anuncioId)
+        .get();
+    final dados = doc.data();
+    if (dados == null || !mounted) return;
+    final anuncio = anuncios.firstWhere(
+      (a) => a.id == anuncioId,
+      orElse: () => Anuncio(
+        id: anuncioId,
+        titulo: (dados['titulo'] ?? 'Material').toString(),
+        descricao: (dados['descricao'] ?? '').toString(),
+        categoria: (dados['categoria'] ?? 'Outros').toString(),
+        condicao: (dados['condicao'] ?? '').toString(),
+        tipo: (dados['tipo'] ?? 'Doação').toString(),
+        preco: (dados['preco'] ?? 'Doação').toString(),
+        local: (dados['local'] ?? 'Meu campus').toString(),
+        campus: (dados['campus'] ?? '').toString(),
+        status: (dados['status'] ?? 'disponivel').toString(),
+        icone: iconeDaCategoria((dados['categoria'] ?? 'Outros').toString()),
+        cor: corDaCategoria((dados['categoria'] ?? 'Outros').toString()),
+        vendedorId: (dados['vendedorId'] ?? '').toString(),
+        vendedorEmail: (dados['vendedorEmail'] ?? '').toString(),
+        criadoEm: DateTime.fromMillisecondsSinceEpoch(0),
+      ),
+    );
+    abrirDetalhes(anuncio);
+  }
+
+  Future<void> _abrirAvaliacao(Anuncio anuncio) async {
+    var notaSelecionada = 5;
+    final comentarioController = TextEditingController();
+    var salvando = false;
+
+    final enviado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Avaliar vendedor'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Como foi a negociação?'),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (indice) {
+                        final estrela = indice + 1;
+                        return IconButton(
+                          onPressed: () => setDialogState(
+                            () => notaSelecionada = estrela,
+                          ),
+                          icon: Icon(
+                            estrela <= notaSelecionada
+                                ? Icons.star
+                                : Icons.star_border,
+                            color: Colors.amber,
+                            size: 32,
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: comentarioController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Comentário (opcional)',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: salvando
+                      ? null
+                      : () => Navigator.pop(dialogContext, false),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  onPressed: salvando
+                      ? null
+                      : () async {
+                          setDialogState(() => salvando = true);
+                          try {
+                            await ChatService().avaliarVendedor(
+                              anuncioId: anuncio.id,
+                              vendedorId: anuncio.vendedorId,
+                              nota: notaSelecionada,
+                              comentario:
+                                  comentarioController.text.trim(),
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } catch (erro) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => salvando = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Não foi possível enviar: $erro',
+                                ),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                  child: Text(salvando ? 'Enviando...' : 'Enviar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    comentarioController.dispose();
+    if (enviado == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Obrigado pela avaliação!'),
+          backgroundColor: Color(0xFF4CAF50),
         ),
       );
     }
@@ -1529,21 +1970,47 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-              if (anuncio.fotoBytes != null)
-                GestureDetector(
-                  onTap: () => mostrarFotoAmpliada(
-                    context,
-                    anuncio.fotoBytes!,
-                    titulo: anuncio.titulo,
-                  ),
-                  child: _imagemAnuncio(
-                    anuncio,
-                    largura: double.infinity,
-                    altura: 150,
+              if (anuncio.fotosBytes.isNotEmpty)
+                SizedBox(
+                  height: 180,
+                  child: PageView.builder(
+                    itemCount: anuncio.fotosBytes.length,
+                    itemBuilder: (context, indice) {
+                      final bytes = anuncio.fotosBytes[indice];
+                      return GestureDetector(
+                        onTap: () => mostrarFotoAmpliada(
+                          context,
+                          bytes,
+                          titulo:
+                              '${anuncio.titulo} (${indice + 1}/${anuncio.fotosBytes.length})',
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.memory(
+                              bytes,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 )
               else
                 _imagemAnuncio(anuncio, largura: double.infinity, altura: 150),
+              if (anuncio.fotosBytes.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Deslize para ver as ${anuncio.fotosBytes.length} fotos',
+                    style: const TextStyle(
+                      color: Color(0xFF777777),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 20),
               Text(
                 anuncio.titulo,
@@ -1568,6 +2035,56 @@ class _HomeScreenState extends State<HomeScreen> {
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF4CAF50),
                 ),
+              ),
+              const SizedBox(height: 12),
+              if (anuncio.vendedorId.isNotEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: AvatarUsuario(uid: anuncio.vendedorId),
+                  title: FutureBuilder<String>(
+                    future: ChatService().nomeDoUsuario(anuncio.vendedorId),
+                    builder: (context, snapshot) => Text(
+                      snapshot.data ?? 'Vendedor',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  subtitle: const Text('Ver perfil do vendedor'),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: Color(0xFF673AB7),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      contextoHome,
+                      MaterialPageRoute(
+                        builder: (_) => PerfilVendedorScreen(
+                          vendedorId: anuncio.vendedorId,
+                          aoAbrirAnuncio: (anuncioId) async {
+                            Navigator.pop(contextoHome);
+                            await abrirDetalhesPorId(anuncioId);
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Share.share(
+                          'EduTroca: ${anuncio.titulo} — ${anuncio.preco} '
+                          '(${localExibido(anuncio)}). '
+                          'Veja no app EduTroca!',
+                        );
+                      },
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Compartilhar'),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
               SizedBox(
@@ -1624,6 +2141,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+              if (anuncio.status == 'concluido' &&
+                  anuncio.vendedorId.isNotEmpty &&
+                  anuncio.vendedorId !=
+                      FirebaseAuth.instance.currentUser?.uid)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _abrirAvaliacao(anuncio),
+                      icon: const Icon(Icons.star_outline),
+                      label: const Text('Avaliar vendedor'),
+                    ),
+                  ),
+                ),
             ],
           ),
         );
@@ -1725,6 +2258,60 @@ class _HomeScreenState extends State<HomeScreen> {
               onSelected: campusPerfil == null
                   ? null
                   : (_) => setState(() => somenteMeuCampus = true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 42,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: ['Todos', 'Venda', 'Troca', 'Doação']
+                      .map((tipo) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(tipo),
+                        selected: tipoFiltro == tipo,
+                        selectedColor: const Color(0xFF4CAF50),
+                        labelStyle: TextStyle(
+                          color: tipoFiltro == tipo
+                              ? Colors.white
+                              : const Color(0xFF555555),
+                        ),
+                        onSelected: (_) =>
+                            setState(() => tipoFiltro = tipo),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            DropdownButton<String>(
+              value: ordenacao,
+              underline: const SizedBox(),
+              icon: const Icon(Icons.sort, color: Color(0xFF673AB7)),
+              items: const [
+                DropdownMenuItem(
+                  value: 'recentes',
+                  child: Text('Recentes'),
+                ),
+                DropdownMenuItem(
+                  value: 'menor_preco',
+                  child: Text('Menor preço'),
+                ),
+                DropdownMenuItem(
+                  value: 'maior_preco',
+                  child: Text('Maior preço'),
+                ),
+              ],
+              onChanged: (valor) {
+                if (valor == null) return;
+                setState(() => ordenacao = valor);
+              },
             ),
           ],
         ),
@@ -2082,13 +2669,84 @@ class _HomeScreenState extends State<HomeScreen> {
               fit: BoxFit.contain,
             ),
             const Spacer(),
-            IconButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Você não possui novas notificações.')),
+            StreamBuilder<int>(
+              stream: _notificacoesNaoLidasStream,
+              builder: (context, snapshot) {
+                final naoLidas = snapshot.data ?? 0;
+                return Stack(
+                  children: [
+                    IconButton(
+                      tooltip: 'Notificações',
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => NotificacoesScreen(
+                              aoAbrirConversa: (conversaId) async {
+                                final doc = await FirebaseFirestore.instance
+                                    .collection('conversas')
+                                    .doc(conversaId)
+                                    .get();
+                                final dados = doc.data();
+                                if (dados == null || !context.mounted) {
+                                  return;
+                                }
+                                final meuUid = FirebaseAuth
+                                    .instance.currentUser?.uid;
+                                final outroUid = meuUid ==
+                                        dados['compradorId']
+                                    ? (dados['vendedorId'] ?? '').toString()
+                                    : (dados['compradorId'] ?? '').toString();
+                                if (!context.mounted) return;
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ConversaScreen(
+                                      conversaId: conversaId,
+                                      tituloAnuncio: (dados['tituloAnuncio'] ??
+                                              'Anúncio')
+                                          .toString(),
+                                      outroUsuarioId: outroUid,
+                                    ),
+                                  ),
+                                );
+                              },
+                              aoAbrirAnuncio: (anuncioId) async {
+                                final doc = await FirebaseFirestore.instance
+                                    .collection('anuncios')
+                                    .doc(anuncioId)
+                                    .get();
+                                if (doc.data() == null || !mounted) return;
+                                abrirDetalhesPorId(anuncioId);
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.notifications_none,
+                        color: Color(0xFF673AB7),
+                      ),
+                    ),
+                    if (naoLidas > 0)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: CircleAvatar(
+                          radius: 9,
+                          backgroundColor: Colors.red,
+                          child: Text(
+                            naoLidas > 9 ? '9+' : '$naoLidas',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 );
               },
-              icon: const Icon(Icons.notifications_none, color: Color(0xFF673AB7)),
             ),
           ],
         ),
@@ -2156,6 +2814,8 @@ class Anuncio {
   final Color cor;
   final String imagemUrl;
   final Uint8List? fotoBytes;
+  final List<Uint8List> fotosBytes;
+  final List<String> fotosBase64;
   final String vendedorId;
   final String vendedorEmail;
   final DateTime? criadoEm;
@@ -2175,6 +2835,8 @@ class Anuncio {
     required this.cor,
     this.imagemUrl = '',
     this.fotoBytes,
+    this.fotosBytes = const [],
+    this.fotosBase64 = const [],
     this.vendedorId = '',
     this.vendedorEmail = '',
     this.criadoEm,
