@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'avatar_usuario.dart';
 import 'chat_service.dart';
+import 'denuncia_dialog.dart';
 import 'conversa_screen.dart';
 
 class MensagensScreen extends StatelessWidget {
@@ -65,6 +66,51 @@ class MensagensScreen extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Não foi possível excluir: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmarBloqueio(
+    BuildContext context,
+    ChatService chatService,
+    String outroUid,
+  ) async {
+    if (outroUid.isEmpty) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Bloquear usuário?'),
+        content: const Text(
+          'Os anúncios dessa pessoa vão sumir das ofertas e a '
+          'conversa será ocultada da sua lista.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Bloquear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+    try {
+      await chatService.bloquearUsuario(outroUid);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Usuário bloqueado.')),
+      );
+    } catch (erro) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível bloquear: $erro'),
           backgroundColor: Colors.red,
         ),
       );
@@ -196,12 +242,34 @@ class MensagensScreen extends StatelessWidget {
                           ),
                         PopupMenuButton<String>(
                           tooltip: 'Opções da conversa',
-                          onSelected: (opcao) {
+                          onSelected: (opcao) async {
                             if (opcao == 'excluir') {
                               _confirmarExclusao(
                                 context,
                                 chatService,
                                 documento.id,
+                              );
+                            } else if (opcao == 'denunciar') {
+                              final enviado = await mostrarDialogoDenuncia(
+                                context,
+                                tipo: 'usuario',
+                                alvoId: outroUid,
+                                denunciadoId: outroUid,
+                              );
+                              if (enviado && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Denúncia enviada. Obrigado por avisar.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } else if (opcao == 'bloquear') {
+                              await _confirmarBloqueio(
+                                context,
+                                chatService,
+                                outroUid,
                               );
                             }
                           },
@@ -213,6 +281,26 @@ class MensagensScreen extends StatelessWidget {
                                   Icon(Icons.delete_outline, color: Colors.red),
                                   SizedBox(width: 8),
                                   Text('Excluir para mim'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'denunciar',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.flag_outlined, color: Colors.red),
+                                  SizedBox(width: 8),
+                                  Text('Denunciar usuário'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'bloquear',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.block, color: Colors.red),
+                                  SizedBox(width: 8),
+                                  Text('Bloquear usuário'),
                                 ],
                               ),
                             ),

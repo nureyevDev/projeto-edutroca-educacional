@@ -36,6 +36,98 @@ class ChatService {
     return nomeDoUsuario(uid, fallback: fallback);
   }
 
+  Stream<Set<String>> usuariosBloqueados() {
+    return firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('bloqueados')
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => doc.id).toSet());
+  }
+
+  Future<bool> usuarioBloqueado(String uid) async {
+    if (uid.isEmpty) return false;
+    final doc = await firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('bloqueados')
+        .doc(uid)
+        .get();
+    return doc.exists;
+  }
+
+  Future<void> denunciar({
+    required String tipo,
+    required String alvoId,
+    String denunciadoId = '',
+    String anuncioId = '',
+    required String motivo,
+    String detalhes = '',
+  }) async {
+    final denuncianteId = usuarioAtual.uid;
+    if (alvoId.isEmpty || motivo.isEmpty) {
+      throw Exception('Dados da denúncia incompletos.');
+    }
+    await firestore.collection('denuncias').add({
+      'tipo': tipo,
+      'alvoId': alvoId,
+      'denunciadoId': denunciadoId,
+      'anuncioId': anuncioId,
+      'denuncianteId': denuncianteId,
+      'motivo': motivo,
+      'detalhes': detalhes,
+      'status': 'pendente',
+      'criadoEm': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Bloqueia um usuário: os anúncios dele somem das ofertas,
+  /// as conversas com ele são ocultadas e não dá mais para
+  /// iniciar conversa nem enviar mensagem para ele.
+  Future<void> bloquearUsuario(String outroUid) async {
+    final meuUid = usuarioAtual.uid;
+    if (outroUid.isEmpty || outroUid == meuUid) {
+      throw Exception('Não é possível bloquear este usuário.');
+    }
+
+    final lote = firestore.batch();
+    lote.set(
+      firestore
+          .collection('usuarios')
+          .doc(meuUid)
+          .collection('bloqueados')
+          .doc(outroUid),
+      {
+        'bloqueadoUid': outroUid,
+        'criadoEm': FieldValue.serverTimestamp(),
+      },
+    );
+
+    final conversas = await firestore
+        .collection('conversas')
+        .where('participantes', arrayContains: meuUid)
+        .get();
+    for (final doc in conversas.docs) {
+      final participantes =
+          List<String>.from(doc.data()['participantes'] ?? []);
+      if (!participantes.contains(outroUid)) continue;
+      lote.update(doc.reference, {
+        'ocultadaEmPor.$meuUid': FieldValue.serverTimestamp(),
+        'naoLidasPor.$meuUid': 0,
+      });
+    }
+    await lote.commit();
+  }
+
+  Future<void> desbloquearUsuario(String outroUid) async {
+    await firestore
+        .collection('usuarios')
+        .doc(usuarioAtual.uid)
+        .collection('bloqueados')
+        .doc(outroUid)
+        .delete();
+  }
+
   Future<String> criarOuAbrirConversa({
     required String anuncioId,
     required String tituloAnuncio,
@@ -49,6 +141,9 @@ class ChatService {
     }
     if (compradorId == vendedorId) {
       throw Exception('Você não pode iniciar uma conversa com o próprio anúncio.');
+    }
+    if (await usuarioBloqueado(vendedorId)) {
+      throw Exception('Você bloqueou este usuário.');
     }
 
     final participantes = [compradorId, vendedorId]..sort();
@@ -162,6 +257,10 @@ class ChatService {
       (id) => id != usuarioId,
       orElse: () => '',
     );
+    if (destinatarioId.isNotEmpty &&
+        await usuarioBloqueado(destinatarioId)) {
+      throw Exception('Você bloqueou este usuário.');
+    }
 
     // Mensagem e atualização da conversa vão no mesmo lote: ou grava
     // tudo, ou não grava nada. Assim a mensagem nunca fica salva sem

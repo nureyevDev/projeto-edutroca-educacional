@@ -11,6 +11,7 @@ import 'cadastro_anuncio.dart';
 import 'campi.dart';
 import 'chat_service.dart';
 import 'conversa_screen.dart';
+import 'denuncia_dialog.dart';
 import 'mensagens_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String categoriaSelecionada = 'Todos';
   String pesquisa = '';
   final Set<String> favoritos = {};
+  final Set<String> usuariosBloqueados = {};
   bool notificacoesAtivas = true;
   bool somenteMeuCampus = false;
   String? campusPerfil;
@@ -47,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _anunciosSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
       _favoritosSubscription;
+  StreamSubscription<Set<String>>? _bloqueadosSubscription;
 
   @override
   void initState() {
@@ -54,6 +57,20 @@ class _HomeScreenState extends State<HomeScreen> {
     _carregarUsuario();
     _escutarAnuncios();
     _escutarFavoritos();
+    _escutarBloqueados();
+  }
+
+  void _escutarBloqueados() {
+    _bloqueadosSubscription = ChatService()
+        .usuariosBloqueados()
+        .listen((bloqueados) {
+      if (!mounted) return;
+      setState(() {
+        usuariosBloqueados
+          ..clear()
+          ..addAll(bloqueados);
+      });
+    }, onError: (_) {});
   }
 
   Future<void> _carregarUsuario() async {
@@ -227,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _anunciosSubscription?.cancel();
     _favoritosSubscription?.cancel();
+    _bloqueadosSubscription?.cancel();
     super.dispose();
   }
 
@@ -245,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
           anuncio.campus == campusPerfil ||
           anuncio.local == 'Campus $campusPerfil';
       return anuncio.status != 'concluido' &&
+          !usuariosBloqueados.contains(anuncio.vendedorId) &&
           correspondeCategoria &&
           correspondePesquisa &&
           correspondeCampus;
@@ -916,7 +935,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   void abrirFavoritos() {
     final anunciosFavoritos = anuncios
-        .where((anuncio) => favoritos.contains(anuncio.id))
+        .where((anuncio) =>
+            favoritos.contains(anuncio.id) &&
+            !usuariosBloqueados.contains(anuncio.vendedorId))
         .toList();
 
     showModalBottomSheet<void>(
@@ -1210,7 +1231,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _confirmarBloqueioUsuario(
+    BuildContext context,
+    String outroUid,
+    String nomeOutro,
+  ) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Bloquear usuário?'),
+        content: Text(
+          'Os anúncios de $nomeOutro vão sumir das ofertas e as '
+          'conversas com essa pessoa serão ocultadas. Você não '
+          'vai mais conseguir iniciar conversa com ela.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Bloquear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    try {
+      await ChatService().bloquearUsuario(outroUid);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Usuário bloqueado.')),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível bloquear: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   void abrirDetalhes(Anuncio anuncio) {
+    final contextoHome = context;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1235,6 +1305,69 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              if (anuncio.vendedorId.isNotEmpty &&
+                  anuncio.vendedorId !=
+                      FirebaseAuth.instance.currentUser?.uid)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    PopupMenuButton<String>(
+                      tooltip: 'Denunciar ou bloquear',
+                      onSelected: (opcao) async {
+                        if (opcao == 'denunciar') {
+                          final enviado = await mostrarDialogoDenuncia(
+                            context,
+                            tipo: 'anuncio',
+                            alvoId: anuncio.id,
+                            denunciadoId: anuncio.vendedorId,
+                            anuncioId: anuncio.id,
+                          );
+                          if (enviado && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Denúncia enviada. Obrigado por avisar.',
+                                ),
+                              ),
+                            );
+                          }
+                        } else if (opcao == 'bloquear') {
+                          Navigator.pop(context);
+                          if (!mounted) return;
+                          await _confirmarBloqueioUsuario(
+                            contextoHome,
+                            anuncio.vendedorId,
+                            anuncio.vendedorEmail.isNotEmpty
+                                ? anuncio.vendedorEmail
+                                : 'este usuário',
+                          );
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem<String>(
+                          value: 'denunciar',
+                          child: Row(
+                            children: [
+                              Icon(Icons.flag_outlined, color: Colors.red),
+                              SizedBox(width: 8),
+                              Text('Denunciar anúncio'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'bloquear',
+                          child: Row(
+                            children: [
+                              Icon(Icons.block, color: Colors.red),
+                              SizedBox(width: 8),
+                              Text('Bloquear vendedor'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               _imagemAnuncio(anuncio, largura: double.infinity, altura: 150),
               const SizedBox(height: 20),
               Text(

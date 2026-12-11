@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'avatar_usuario.dart';
 import 'chat_service.dart';
+import 'denuncia_dialog.dart';
 
 class ConversaScreen extends StatefulWidget {
   final String conversaId;
@@ -71,6 +72,52 @@ class _ConversaScreenState extends State<ConversaScreen> {
     _mensagensSubscription?.cancel();
     mensagemController.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmarBloqueio() async {
+    if (widget.outroUsuarioId.isEmpty) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Bloquear usuário?'),
+        content: const Text(
+          'A conversa será ocultada da sua lista e você não vai '
+          'mais conseguir enviar mensagens para essa pessoa.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Bloquear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await chatService.bloquearUsuario(widget.outroUsuarioId);
+      if (!mounted) return;
+      Navigator.pop(context);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Usuário bloqueado.')),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível bloquear: $erro'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> enviar() async {
@@ -189,6 +236,52 @@ class _ConversaScreenState extends State<ConversaScreen> {
         backgroundColor: const Color(0xFFF8F8F8),
         foregroundColor: const Color(0xFF673AB7),
         elevation: 0,
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Denunciar ou bloquear',
+            onSelected: (opcao) async {
+              if (opcao == 'denunciar') {
+                final enviado = await mostrarDialogoDenuncia(
+                  context,
+                  tipo: 'usuario',
+                  alvoId: widget.outroUsuarioId,
+                  denunciadoId: widget.outroUsuarioId,
+                );
+                if (enviado && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Denúncia enviada. Obrigado por avisar.'),
+                    ),
+                  );
+                }
+              } else if (opcao == 'bloquear') {
+                await _confirmarBloqueio();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                value: 'denunciar',
+                child: Row(
+                  children: [
+                    Icon(Icons.flag_outlined, color: Colors.red),
+                    SizedBox(width: 8),
+                    Text('Denunciar usuário'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'bloquear',
+                child: Row(
+                  children: [
+                    Icon(Icons.block, color: Colors.red),
+                    SizedBox(width: 8),
+                    Text('Bloquear usuário'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       body: Column(
         children: [
