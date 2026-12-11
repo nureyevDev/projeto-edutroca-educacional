@@ -8,6 +8,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'avatar_usuario.dart';
+import 'bloqueados_screen.dart';
+import 'historico_screen.dart';
 import 'cadastro_anuncio.dart';
 import 'campi.dart';
 import 'chat_service.dart';
@@ -52,6 +54,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Uint8List? fotoPerfilBytes;
 
   List<Anuncio> anuncios = [];
+  int _limiteAnuncios = 20;
+  final Map<String, Future<Map<String, dynamic>>> _avaliacaoPorVendedor = {};
   // Stream do badge criada uma única vez. Antes, _iconeMensagensComBadge()
   // criava uma stream nova a cada rebuild (e era chamado duas vezes,
   // para o ícone normal e o selecionado), o que fazia o badge piscar
@@ -127,6 +131,77 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (mounted) setState(() {});
       _garantirPerfilPublico();
+      if (dados?['viuTutorial'] != true) {
+        _mostrarTutorial();
+      }
+    } catch (_) {}
+  }
+
+  // Tutorial na primeira abertura: explica o básico uma única vez.
+  Future<void> _mostrarTutorial() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Bem-vindo ao EduTroca!'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '1. Procure o material',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Use a busca ou o botão Filtros para achar por campus, '
+                'tipo e categoria.',
+              ),
+              SizedBox(height: 12),
+              Text(
+                '2. Negocie no chat',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Toque em "Tenho interesse" no anúncio para conversar '
+                'com o vendedor.',
+              ),
+              SizedBox(height: 12),
+              Text(
+                '3. Anuncie o que não usa mais',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Toque em "Anunciar" para vender, trocar ou doar um '
+                'material, com até 3 fotos.',
+              ),
+              SizedBox(height: 12),
+              Text(
+                '4. Negociação concluída?',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Avalie o vendedor — a nota dele aparece nos anúncios.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Começar'),
+          ),
+        ],
+      ),
+    );
+    final usuario = FirebaseAuth.instance.currentUser;
+    if (usuario == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('usuarios')
+          .doc(usuario.uid)
+          .set({'viuTutorial': true}, SetOptions(merge: true));
     } catch (_) {}
   }
 
@@ -217,11 +292,24 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _carregarMaisAnuncios() {
+    _limiteAnuncios += 20;
+    _anunciosSubscription?.cancel();
+    _escutarAnuncios();
+  }
+
+  Future<Map<String, dynamic>> _avaliacaoDoVendedor(String vendedorId) {
+    return _avaliacaoPorVendedor.putIfAbsent(
+      vendedorId,
+      () => ChatService().avaliacaoDoVendedor(vendedorId),
+    );
+  }
+
   void _escutarAnuncios() {
     _anunciosSubscription = FirebaseFirestore.instance
         .collection('anuncios')
         .orderBy('criadoEm', descending: true)
-        .limit(50)
+        .limit(_limiteAnuncios)
         .snapshots()
         .listen(
       (snapshot) {
@@ -2048,7 +2136,22 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  subtitle: const Text('Ver perfil do vendedor'),
+                  subtitle: FutureBuilder<Map<String, dynamic>>(
+                    future: _avaliacaoDoVendedor(anuncio.vendedorId),
+                    builder: (context, snapshot) {
+                      final total =
+                          (snapshot.data?['total'] as num?)?.toInt() ?? 0;
+                      if (total == 0) {
+                        return const Text('Ver perfil do vendedor');
+                      }
+                      final media =
+                          (snapshot.data?['media'] as num?)?.toDouble() ?? 0;
+                      return Text(
+                        '★ ${media.toStringAsFixed(1)} ($total) • '
+                        'Ver perfil do vendedor',
+                      );
+                    },
+                  ),
                   trailing: const Icon(
                     Icons.chevron_right,
                     color: Color(0xFF673AB7),
@@ -2532,6 +2635,42 @@ class _HomeScreenState extends State<HomeScreen> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      if (anuncio.vendedorId.isNotEmpty)
+                        FutureBuilder<Map<String, dynamic>>(
+                          future: _avaliacaoDoVendedor(anuncio.vendedorId),
+                          builder: (context, snapshot) {
+                            final total =
+                                (snapshot.data?['total'] as num?)
+                                        ?.toInt() ??
+                                    0;
+                            if (total == 0) return const SizedBox.shrink();
+                            final media =
+                                (snapshot.data?['media'] as num?)
+                                        ?.toDouble() ??
+                                    0;
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.star,
+                                    size: 14,
+                                    color: Colors.amber,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    '${media.toStringAsFixed(1)} '
+                                    '($total)',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF777777),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                     ],
                   ),
                 ),
@@ -2580,7 +2719,21 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    return Column(children: anunciosFiltrados.map(_cardAnuncio).toList());
+    final itens = anunciosFiltrados.map(_cardAnuncio).toList();
+    if (anuncios.length >= _limiteAnuncios) {
+      itens.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Center(
+            child: OutlinedButton(
+              onPressed: _carregarMaisAnuncios,
+              child: const Text('Carregar mais anúncios'),
+            ),
+          ),
+        ),
+      );
+    }
+    return Column(children: itens);
   }
 
   Widget construirPaginaInicial() {
@@ -2712,6 +2865,32 @@ class _HomeScreenState extends State<HomeScreen> {
               titulo: 'Meus anúncios',
               subtitulo: '${meusAnuncios.length} anúncios cadastrados',
               aoClicar: abrirMeusAnuncios,
+            ),
+            _opcaoPerfil(
+              icone: Icons.history,
+              titulo: 'Minhas negociações',
+              subtitulo: 'Conversas com vendedores e compradores',
+              aoClicar: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const HistoricoScreen(),
+                  ),
+                );
+              },
+            ),
+            _opcaoPerfil(
+              icone: Icons.block,
+              titulo: 'Usuários bloqueados',
+              subtitulo: 'Veja e desbloqueie quem você bloqueou',
+              aoClicar: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const BloqueadosScreen(),
+                  ),
+                );
+              },
             ),
             _opcaoPerfil(
               icone: Icons.favorite_border,
