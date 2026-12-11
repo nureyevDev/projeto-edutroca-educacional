@@ -12,6 +12,7 @@ import 'campi.dart';
 import 'chat_service.dart';
 import 'conversa_screen.dart';
 import 'denuncia_dialog.dart';
+import 'foto_ampliada.dart';
 import 'mensagens_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -27,6 +28,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String pesquisa = '';
   final Set<String> favoritos = {};
   final Set<String> usuariosBloqueados = {};
+  // Campus do anunciante lido do perfil dele, para os anúncios
+  // antigos (que nasceram com 'Meu campus') mostrarem o campus
+  // certo sem precisar republicar. A chave é o vendedorId.
+  final Map<String, String> campusPorVendedor = {};
   bool notificacoesAtivas = true;
   bool somenteMeuCampus = false;
   String? campusPerfil;
@@ -184,6 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
           carregandoAnuncios = false;
           erroAnuncios = null;
         });
+        _carregarCampiAnunciantes(lista);
       },
       onError: (erro) {
         if (!mounted) return;
@@ -193,6 +199,56 @@ class _HomeScreenState extends State<HomeScreen> {
         });
       },
     );
+  }
+
+  // Campus que vale para exibir/filtrar o anúncio: primeiro o campus
+  // do perfil do anunciante (sempre atualizado), depois o campus
+  // gravado no anúncio, depois o local gravado.
+  String campusEfetivo(Anuncio anuncio) {
+    final doPerfil = campusPorVendedor[anuncio.vendedorId];
+    if (doPerfil != null && doPerfil.isNotEmpty) return doPerfil;
+    if (anuncio.campus.isNotEmpty) return anuncio.campus;
+    final local = anuncio.local;
+    if (local.startsWith('Campus ')) {
+      return local.substring('Campus '.length);
+    }
+    return '';
+  }
+
+  String localExibido(Anuncio anuncio) {
+    final campus = campusEfetivo(anuncio);
+    return campus.isEmpty ? 'Meu campus' : 'Campus $campus';
+  }
+
+  Future<void> _carregarCampiAnunciantes(List<Anuncio> lista) async {
+    var mudou = false;
+    for (final anuncio in lista) {
+      final vendedorId = anuncio.vendedorId;
+      if (vendedorId.isEmpty ||
+          campusPorVendedor.containsKey(vendedorId)) {
+        continue;
+      }
+      try {
+        final documento = await FirebaseFirestore.instance
+            .collection('usuarios')
+            .doc(vendedorId)
+            .get();
+        final dados = documento.data();
+        if (dados == null) continue;
+        var campus = (dados['campus'] ?? '').toString().trim();
+        if (campus.isEmpty) {
+          final endereco = (dados['endereco'] ?? '').toString().trim();
+          if (endereco.startsWith('Campus ')) {
+            campus = endereco.substring('Campus '.length);
+          }
+        }
+        if (campus.isNotEmpty) {
+          campusPorVendedor[vendedorId] = campus;
+          mudou = true;
+        }
+      } catch (_) {}
+    }
+    if (mudou && mounted) setState(() {});
   }
 
   Anuncio _anuncioDoFirestore(
@@ -260,8 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
           anuncio.categoria.toLowerCase().contains(termo);
       final correspondeCampus = !somenteMeuCampus ||
           campusPerfil == null ||
-          anuncio.campus == campusPerfil ||
-          anuncio.local == 'Campus $campusPerfil';
+          campusEfetivo(anuncio) == campusPerfil;
       return anuncio.status != 'concluido' &&
           !usuariosBloqueados.contains(anuncio.vendedorId) &&
           correspondeCategoria &&
@@ -702,7 +757,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void editarAnuncio(Anuncio anuncio) {
     final tituloController = TextEditingController(text: anuncio.titulo);
+    final descricaoController =
+        TextEditingController(text: anuncio.descricao);
     final precoController = TextEditingController(text: anuncio.preco);
+    var tipoSelecionado =
+        ['Venda', 'Troca', 'Doação'].contains(anuncio.tipo)
+            ? anuncio.tipo
+            : 'Venda';
+    var categoriaSelecionada = anuncio.categoria;
+    var condicaoSelecionada =
+        anuncio.condicao.isEmpty ? 'Bom' : anuncio.condicao;
 
     Uint8List? fotoBytesSelecionada = anuncio.fotoBytes;
     String? fotoBase64Selecionada;
@@ -826,10 +890,101 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 12),
                     TextField(
-                      controller: precoController,
+                      controller: descricaoController,
+                      maxLines: 3,
                       decoration: const InputDecoration(
-                        labelText: 'Preço ou tipo de oferta',
+                        labelText: 'Descrição',
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Tipo de oferta',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: ['Venda', 'Troca', 'Doação'].map((tipo) {
+                        return ChoiceChip(
+                          label: Text(tipo),
+                          selected: tipoSelecionado == tipo,
+                          selectedColor: const Color(0xFF673AB7),
+                          labelStyle: TextStyle(
+                            color: tipoSelecionado == tipo
+                                ? Colors.white
+                                : const Color(0xFF555555),
+                          ),
+                          onSelected: salvando
+                              ? null
+                              : (_) => setDialogState(
+                                    () => tipoSelecionado = tipo,
+                                  ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    if (tipoSelecionado == 'Venda')
+                      TextField(
+                        controller: precoController,
+                        decoration: const InputDecoration(
+                          labelText: 'Preço',
+                        ),
+                      ),
+                    if (tipoSelecionado == 'Venda')
+                      const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: categoriaSelecionada,
+                      decoration: const InputDecoration(
+                        labelText: 'Categoria',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
+                      items: const [
+                        'Livros',
+                        'Apostilas',
+                        'Fardamentos',
+                        'Laboratório',
+                        'Materiais escolares',
+                        'Outros',
+                      ]
+                          .map(
+                            (categoria) => DropdownMenuItem<String>(
+                              value: categoria,
+                              child: Text(categoria),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: salvando
+                          ? null
+                          : (valor) {
+                              if (valor == null) return;
+                              setDialogState(
+                                () => categoriaSelecionada = valor,
+                              );
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: condicaoSelecionada,
+                      decoration: const InputDecoration(
+                        labelText: 'Condição',
+                        prefixIcon: Icon(Icons.star_outline),
+                      ),
+                      items: const ['Novo', 'Muito bom', 'Bom', 'Usado']
+                          .map(
+                            (condicao) => DropdownMenuItem<String>(
+                              value: condicao,
+                              child: Text(condicao),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: salvando
+                          ? null
+                          : (valor) {
+                              if (valor == null) return;
+                              setDialogState(
+                                () => condicaoSelecionada = valor,
+                              );
+                            },
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
@@ -887,9 +1042,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                   tituloController.text.trim().isEmpty
                                       ? anuncio.titulo
                                       : tituloController.text.trim(),
-                              'preco': precoController.text.trim().isEmpty
-                                  ? anuncio.preco
-                                  : precoController.text.trim(),
+                              'descricao': descricaoController.text.trim(),
+                              'tipo': tipoSelecionado,
+                              'categoria': categoriaSelecionada,
+                              'condicao': condicaoSelecionada,
+                              'preco': tipoSelecionado == 'Venda'
+                                  ? (precoController.text.trim().isEmpty
+                                      ? anuncio.preco
+                                      : precoController.text.trim())
+                                  : tipoSelecionado,
                               'status': statusSelecionado,
                               if (fotoAlterada)
                                 'fotoBase64': fotoBase64Selecionada ??
@@ -1368,7 +1529,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-              _imagemAnuncio(anuncio, largura: double.infinity, altura: 150),
+              if (anuncio.fotoBytes != null)
+                GestureDetector(
+                  onTap: () => mostrarFotoAmpliada(
+                    context,
+                    anuncio.fotoBytes!,
+                    titulo: anuncio.titulo,
+                  ),
+                  child: _imagemAnuncio(
+                    anuncio,
+                    largura: double.infinity,
+                    altura: 150,
+                  ),
+                )
+              else
+                _imagemAnuncio(anuncio, largura: double.infinity, altura: 150),
               const SizedBox(height: 20),
               Text(
                 anuncio.titulo,
@@ -1383,7 +1558,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Text('Categoria: ${anuncio.categoria}'),
               if (anuncio.condicao.isNotEmpty) Text('Condição: ${anuncio.condicao}'),
               Text('Tipo de oferta: ${anuncio.tipo}'),
-              Text('Local: ${anuncio.local}'),
+              Text('Local: ${localExibido(anuncio)}'),
               Text('Status: ${rotuloStatus(anuncio.status)}'),
               const SizedBox(height: 16),
               Text(
@@ -1616,8 +1791,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 5),
                       Text(
                         anuncio.status == 'reservado'
-                            ? '${anuncio.local} • Reservado'
-                            : anuncio.local,
+                            ? '${localExibido(anuncio)} • Reservado'
+                            : localExibido(anuncio),
                         style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
                       ),
                       const SizedBox(height: 6),
@@ -1769,19 +1944,28 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             const SizedBox(height: 24),
-            CircleAvatar(
-              radius: 48,
-              backgroundColor: const Color(0xFFEDE7F6),
-              backgroundImage: fotoPerfilBytes == null
+            GestureDetector(
+              onTap: fotoPerfilBytes == null
                   ? null
-                  : MemoryImage(fotoPerfilBytes!),
-              child: fotoPerfilBytes == null
-                  ? const Icon(
-                      Icons.person,
-                      size: 56,
-                      color: Color(0xFF673AB7),
-                    )
-                  : null,
+                  : () => mostrarFotoAmpliada(
+                        context,
+                        fotoPerfilBytes!,
+                        titulo: nomeUsuario,
+                      ),
+              child: CircleAvatar(
+                radius: 48,
+                backgroundColor: const Color(0xFFEDE7F6),
+                backgroundImage: fotoPerfilBytes == null
+                    ? null
+                    : MemoryImage(fotoPerfilBytes!),
+                child: fotoPerfilBytes == null
+                    ? const Icon(
+                        Icons.person,
+                        size: 56,
+                        color: Color(0xFF673AB7),
+                      )
+                    : null,
+              ),
             ),
             const SizedBox(height: 16),
             Text(

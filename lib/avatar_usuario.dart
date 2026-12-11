@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'foto_ampliada.dart';
+
 /// Avatar com a foto de perfil salva em base64 em
 /// `usuarios/{uid}` (campo `fotoPerfilBase64`).
 /// Sem foto, mostra o ícone padrão de pessoa.
@@ -48,7 +50,7 @@ class _AvatarUsuarioState extends State<AvatarUsuario> {
   }
 
   Widget _avatar(Uint8List? fotoBytes) {
-    return CircleAvatar(
+    final avatar = CircleAvatar(
       radius: widget.radius,
       backgroundColor: const Color(0xFFEDE7F6),
       backgroundImage: fotoBytes == null ? null : MemoryImage(fotoBytes),
@@ -59,6 +61,15 @@ class _AvatarUsuarioState extends State<AvatarUsuario> {
               color: const Color(0xFF673AB7),
             )
           : null,
+    );
+    if (fotoBytes == null) return avatar;
+    return GestureDetector(
+      onTap: () => mostrarFotoAmpliada(
+        context,
+        fotoBytes,
+        titulo: 'Foto de perfil',
+      ),
+      child: avatar,
     );
   }
 
