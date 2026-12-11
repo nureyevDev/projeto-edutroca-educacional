@@ -2223,130 +2223,272 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _filtrosCategorias() {
+  int get _totalFiltrosAtivos {
+    var total = 0;
+    if (somenteMeuCampus) total++;
+    if (tipoFiltro != 'Todos') total++;
+    if (categoriaSelecionada != 'Todos') total++;
+    if (ordenacao != 'recentes') total++;
+    return total;
+  }
+
+  List<String> get _filtrosAtivosRotulos {
+    final rotulos = <String>[];
+    if (somenteMeuCampus) rotulos.add('Meu campus');
+    if (tipoFiltro != 'Todos') rotulos.add(tipoFiltro);
+    if (categoriaSelecionada != 'Todos') {
+      rotulos.add(categoriaSelecionada);
+    }
+    if (ordenacao == 'menor_preco') rotulos.add('Menor preço');
+    if (ordenacao == 'maior_preco') rotulos.add('Maior preço');
+    return rotulos;
+  }
+
+  void _removerFiltro(String rotulo) {
+    setState(() {
+      if (rotulo == 'Meu campus') {
+        somenteMeuCampus = false;
+      } else if (rotulo == 'Menor preço' || rotulo == 'Maior preço') {
+        ordenacao = 'recentes';
+      } else if (rotulo == tipoFiltro) {
+        tipoFiltro = 'Todos';
+      } else if (rotulo == categoriaSelecionada) {
+        categoriaSelecionada = 'Todos';
+      }
+    });
+  }
+
+  Widget _botaoFiltros() {
+    final ativos = _totalFiltrosAtivos;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            ChoiceChip(
-              label: const Text('Todos os campi'),
-              selected: !somenteMeuCampus,
-              selectedColor: const Color(0xFF673AB7),
-              labelStyle: TextStyle(
-                color: !somenteMeuCampus
-                    ? Colors.white
-                    : const Color(0xFF555555),
-              ),
-              onSelected: (_) =>
-                  setState(() => somenteMeuCampus = false),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
+            OutlinedButton.icon(
+              onPressed: _abrirFiltros,
+              icon: const Icon(Icons.filter_list),
               label: Text(
-                campusPerfil == null
-                    ? 'Meu campus'
-                    : 'Meu campus: $campusPerfil',
+                ativos == 0 ? 'Filtros' : 'Filtros ($ativos)',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              selected: somenteMeuCampus,
-              selectedColor: const Color(0xFF673AB7),
-              labelStyle: TextStyle(
-                color: somenteMeuCampus
-                    ? Colors.white
-                    : const Color(0xFF555555),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF673AB7),
+                side: const BorderSide(color: Color(0xFF673AB7)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              onSelected: campusPerfil == null
-                  ? null
-                  : (_) => setState(() => somenteMeuCampus = true),
             ),
+            if (ativos > 0) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    somenteMeuCampus = false;
+                    tipoFiltro = 'Todos';
+                    categoriaSelecionada = 'Todos';
+                    ordenacao = 'recentes';
+                  });
+                },
+                child: const Text('Limpar'),
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: SizedBox(
-                height: 42,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: ['Todos', 'Venda', 'Troca', 'Doação']
-                      .map((tipo) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(tipo),
-                        selected: tipoFiltro == tipo,
-                        selectedColor: const Color(0xFF4CAF50),
-                        labelStyle: TextStyle(
-                          color: tipoFiltro == tipo
-                              ? Colors.white
-                              : const Color(0xFF555555),
-                        ),
-                        onSelected: (_) =>
-                            setState(() => tipoFiltro = tipo),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ),
-            DropdownButton<String>(
-              value: ordenacao,
-              underline: const SizedBox(),
-              icon: const Icon(Icons.sort, color: Color(0xFF673AB7)),
-              items: const [
-                DropdownMenuItem(
-                  value: 'recentes',
-                  child: Text('Recentes'),
-                ),
-                DropdownMenuItem(
-                  value: 'menor_preco',
-                  child: Text('Menor preço'),
-                ),
-                DropdownMenuItem(
-                  value: 'maior_preco',
-                  child: Text('Maior preço'),
-                ),
-              ],
-              onChanged: (valor) {
-                if (valor == null) return;
-                setState(() => ordenacao = valor);
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-      height: 42,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          'Todos',
-          'Livros',
-          'Apostilas',
-          'Fardamentos',
-          'Laboratório',
-          'Materiais escolares',
-          'Outros',
-        ].map((categoria) {
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              label: Text(categoria),
-              selected: categoriaSelecionada == categoria,
-              selectedColor: const Color(0xFF673AB7),
-              labelStyle: TextStyle(
-                color: categoriaSelecionada == categoria
-                    ? Colors.white
-                    : const Color(0xFF555555),
-              ),
-              onSelected: (_) => setState(() => categoriaSelecionada = categoria),
-            ),
-          );
-        }).toList(),
+        if (_filtrosAtivosRotulos.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _filtrosAtivosRotulos.map((rotulo) {
+              return Chip(
+                label: Text(rotulo),
+                deleteIcon: const Icon(Icons.close, size: 16),
+                onDeleted: () => _removerFiltro(rotulo),
+              );
+            }).toList(),
           ),
-        ),
+        ],
       ],
+    );
+  }
+
+  void _abrirFiltros() {
+    var meuCampus = somenteMeuCampus;
+    var tipo = tipoFiltro;
+    var categoria = categoriaSelecionada;
+    var ordem = ordenacao;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            Widget tituloSecao(String texto) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 20, bottom: 8),
+                child: Text(
+                  texto,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              );
+            }
+
+            Widget chips<T>(
+              List<T> opcoes,
+              T selecionado,
+              String Function(T) rotulo,
+              void Function(T) aoSelecionar,
+            ) {
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: opcoes.map((opcao) {
+                  final ativa = opcao == selecionado;
+                  return ChoiceChip(
+                    label: Text(rotulo(opcao)),
+                    selected: ativa,
+                    selectedColor: const Color(0xFF673AB7),
+                    labelStyle: TextStyle(
+                      color: ativa
+                          ? Colors.white
+                          : const Color(0xFF555555),
+                    ),
+                    onSelected: (_) => setSheetState(
+                      () => aoSelecionar(opcao),
+                    ),
+                  );
+                }).toList(),
+              );
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Filtros',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF673AB7),
+                        ),
+                      ),
+                      tituloSecao('Campus'),
+                      chips<bool>(
+                        [false, true],
+                        meuCampus,
+                        (valor) => valor
+                            ? (campusPerfil == null
+                                ? 'Meu campus'
+                                : 'Meu campus: $campusPerfil')
+                            : 'Todos os campi',
+                        (valor) => meuCampus = valor,
+                      ),
+                      tituloSecao('Tipo de oferta'),
+                      chips<String>(
+                        ['Todos', 'Venda', 'Troca', 'Doação'],
+                        tipo,
+                        (valor) => valor,
+                        (valor) => tipo = valor,
+                      ),
+                      tituloSecao('Categoria'),
+                      chips<String>(
+                        [
+                          'Todos',
+                          'Livros',
+                          'Apostilas',
+                          'Fardamentos',
+                          'Laboratório',
+                          'Materiais escolares',
+                          'Outros',
+                        ],
+                        categoria,
+                        (valor) => valor,
+                        (valor) => categoria = valor,
+                      ),
+                      tituloSecao('Ordenar por'),
+                      chips<String>(
+                        ['recentes', 'menor_preco', 'maior_preco'],
+                        ordem,
+                        (valor) => valor == 'recentes'
+                            ? 'Recentes'
+                            : valor == 'menor_preco'
+                                ? 'Menor preço'
+                                : 'Maior preço',
+                        (valor) => ordem = valor,
+                      ),
+                      const SizedBox(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                setState(() {
+                                  somenteMeuCampus = false;
+                                  tipoFiltro = 'Todos';
+                                  categoriaSelecionada = 'Todos';
+                                  ordenacao = 'recentes';
+                                });
+                                Navigator.pop(sheetContext);
+                              },
+                              child: const Text('Limpar filtros'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () {
+                                setState(() {
+                                  somenteMeuCampus = meuCampus;
+                                  tipoFiltro = tipo;
+                                  categoriaSelecionada = categoria;
+                                  ordenacao = ordem;
+                                });
+                                Navigator.pop(sheetContext);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF673AB7),
+                                foregroundColor: Colors.white,
+                              ),
+                              child: const Text('Aplicar filtros'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2463,14 +2605,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 20),
             _campoBusca(),
-            const SizedBox(height: 22),
-            const Text(
-              'Categorias',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            _filtrosCategorias(),
-            const SizedBox(height: 26),
+            const SizedBox(height: 16),
+            _botaoFiltros(),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -2510,9 +2647,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 20),
             _campoBusca(),
-            const SizedBox(height: 20),
-            _filtrosCategorias(),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            _botaoFiltros(),
+            const SizedBox(height: 16),
             _mensagemAnuncios(),
           ],
         ),
